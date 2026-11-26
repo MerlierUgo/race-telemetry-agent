@@ -1,0 +1,23 @@
+# Contexte de build = racine du repo : on n'envoie au daemon que le strict nécessaire.
+**/.git
+**/.venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/node_modules
+**/dist
+.coverage
+htmlcov/
+
+# Secrets et données : jamais dans une image
+.env
+.env.*
+!.env.example
+data/
+
+# Inutile à l'exécution
+docs/
+eval/
+.claude/

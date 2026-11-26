@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Race Telemetry Agent — rapport de suivi</title>
+  <style>
+    :root {
+      --bg: #f6f7f9; --surface: #fff; --text: #1c2430; --muted: #5b6676;
+      --border: #e2e6ec; --accent: #2457c5;
+      color-scheme: light dark;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.6; color: var(--text); background: var(--bg);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #11151b; --surface: #1a2028; --text: #e6eaf0; --muted: #98a2b3;
+              --border: #2a323d; --accent: #7aa2ff; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 960px; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
+    header h1 { margin: 0 0 .25rem; font-size: 2rem; }
+    .muted { color: var(--muted); }
+    section { margin-top: 2.5rem; }
+    h2 { font-size: 1.35rem; border-bottom: 1px solid var(--border); padding-bottom: .35rem; }
+    nav ol { padding-left: 1.25rem; }
+    a { color: var(--accent); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+            padding: 1.25rem 1.5rem; margin-top: 1rem; }
+    .card h3 { margin: 0; font-size: 1.15rem; }
+    .card .meta { margin: .15rem 0 0; font-size: .85rem; }
+    .card .body h2 { font-size: 1.05rem; border: none; padding: 0; margin: 1.25rem 0 .25rem; }
+    .card .body h3 { font-size: 1rem; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    code { font-size: .9em; background: color-mix(in srgb, var(--border) 50%, transparent);
+           padding: .05rem .3rem; border-radius: 4px; }
+    pre { overflow-x: auto; padding: .75rem 1rem; border-radius: 8px;
+          background: color-mix(in srgb, var(--border) 40%, transparent); }
+    pre code { background: none; padding: 0; }
+    .empty { font-style: italic; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Race Telemetry Agent</h1>
+    <p class="muted">Rapport de suivi · généré le {{ generated_at.strftime("%Y-%m-%d %H:%M UTC") }}
+      · {{ entries | length }} étape{{ "s" if entries | length > 1 }} journalisée{{ "s" if entries | length > 1 }}</p>
+  </header>
+
+  {% if entries %}
+  <nav aria-label="Étapes">
+    <ol>
+      {% for e in entries %}
+      <li><a href="#etape-{{ e.step }}">Étape {{ e.step }} — {{ e.title }}</a></li>
+      {% endfor %}
+    </ol>
+  </nav>
+  {% endif %}
+
+  <section>
+    <h2>Métriques</h2>
+    {% if history %}
+    <table>
+      <thead><tr>{% for c in columns %}<th scope="col">{{ c }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in history %}
+        <tr>{% for c in columns %}<td>{{ row.get(c, "—") }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted empty">Aucune métrique enregistrée pour l'instant.</p>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>Journal des étapes</h2>
+    {% for e in entries %}
+    <article class="card" id="etape-{{ e.step }}">
+      <h3>Étape {{ e.step }} — {{ e.title }}</h3>
+      <p class="meta muted">{{ e.date.isoformat() }} · <code>{{ e.source }}</code></p>
+      <div class="body">{{ e.html }}</div>
+    </article>
+    {% else %}
+    <p class="muted empty">Aucune entrée de journal pour l'instant.</p>
+    {% endfor %}
+  </section>
+</main>
+</body>
+</html>

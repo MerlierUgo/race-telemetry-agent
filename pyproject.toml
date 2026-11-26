@@ -1,0 +1,71 @@
+[project]
+name = "race-telemetry-agent-workspace"
+version = "0.1.0"
+description = "Racine du workspace uv : outillage qualité, scripts et rapport de suivi."
+requires-python = ">=3.13"
+dependencies = ["race-telemetry-agent"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["backend"]
+
+[tool.uv.sources]
+race-telemetry-agent = { workspace = true }
+
+# --- ruff ----------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["frontend"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "N", "PTH"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["race_telemetry_agent"]
+
+# --- mypy ----------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.13"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = ["backend/src", "scripts"]
+files = ["backend/src", "backend/tests", "scripts"]
+exclude = ["^frontend/"]
+explicit_package_bases = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+# --- pytest / coverage -----------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["backend/tests", "scripts/tests"]
+addopts = "-ra --strict-markers --import-mode=importlib"
+pythonpath = ["scripts"]
+
+[tool.coverage.run]
+source = ["race_telemetry_agent", "scripts"]
+omit = ["*/tests/*"]
+branch = true
+
+[tool.coverage.report]
+# Seuil minimal : la CI et /close-step échouent en dessous.
+fail_under = 80
+show_missing = true
+skip_covered = false
+
+[dependency-groups]
+dev = [
+    "anyio>=4.16.0",
+    "jinja2>=3.1.6",
+    "markdown-it-py>=4.3.0",
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+]

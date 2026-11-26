@@ -1,0 +1,55 @@
+# Installation : uv run pre-commit install
+# Lancement manuel : uv run pre-commit run --all-files
+
+# Fichiers rédigés à la main et à ne jamais réécrire automatiquement.
+exclude: ^(CLAUDE\.md|\.claude/)
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: \.md$
+      - id: end-of-file-fixer
+        exclude: ^docs/report/index\.html$
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=500]
+      - id: detect-private-key
+
+  # ruff et mypy : hooks locaux via uv, pour utiliser exactement les versions de uv.lock.
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types_or: [python, pyi]
+      - id: mypy
+        name: mypy
+        entry: uv run mypy
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false
+      - id: uv-lock
+        name: uv.lock à jour
+        entry: uv lock --check
+        language: system
+        files: ^(pyproject\.toml|backend/pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+      # Aucune exception : rien sous data/real/ (ni l'ancien data/raw/) n'entre dans git.
+      - id: forbid-real-data
+        name: interdire data/real (vraies données)
+        entry: "Les vraies données ne doivent jamais être commitées (data/real/, data/raw/)."
+        language: fail
+        files: ^data/(real|raw)/

@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Race Telemetry Agent — rapport de suivi</title>
+  <style>
+    :root {
+      --bg: #f6f7f9; --surface: #fff; --text: #1c2430; --muted: #5b6676;
+      --border: #e2e6ec; --accent: #2457c5;
+      color-scheme: light dark;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.6; color: var(--text); background: var(--bg);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #11151b; --surface: #1a2028; --text: #e6eaf0; --muted: #98a2b3;
+              --border: #2a323d; --accent: #7aa2ff; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 960px; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
+    header h1 { margin: 0 0 .25rem; font-size: 2rem; }
+    .muted { color: var(--muted); }
+    section { margin-top: 2.5rem; }
+    h2 { font-size: 1.35rem; border-bottom: 1px solid var(--border); padding-bottom: .35rem; }
+    nav ol { padding-left: 1.25rem; }
+    a { color: var(--accent); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+            padding: 1.25rem 1.5rem; margin-top: 1rem; }
+    .card h3 { margin: 0; font-size: 1.15rem; }
+    .card .meta { margin: .15rem 0 0; font-size: .85rem; }
+    .card .body h2 { font-size: 1.05rem; border: none; padding: 0; margin: 1.25rem 0 .25rem; }
+    .card .body h3 { font-size: 1rem; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    code { font-size: .9em; background: color-mix(in srgb, var(--border) 50%, transparent);
+           padding: .05rem .3rem; border-radius: 4px; }
+    pre { overflow-x: auto; padding: .75rem 1rem; border-radius: 8px;
+          background: color-mix(in srgb, var(--border) 40%, transparent); }
+    pre code { background: none; padding: 0; }
+    .empty { font-style: italic; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Race Telemetry Agent</h1>
+    <p class="muted">Rapport de suivi · généré le 2026-11-26 11:28 UTC
+      · 1 étape journalisée</p>
+  </header>
+
+  <nav aria-label="Étapes">
+    <ol>
+      <li><a href="#etape-1">Étape 1 — Squelette du projet (V0)</a></li>
+    </ol>
+  </nav>
+
+  <section>
+    <h2>Métriques</h2>
+    <table>
+      <thead><tr><th scope="col">date</th><th scope="col">version</th><th scope="col">step</th><th scope="col">slug</th><th scope="col">tests</th><th scope="col">coverage</th><th scope="col">eval_score</th><th scope="col">eval_latency_ms_avg</th></tr></thead>
+      <tbody>
+        <tr><td>2026-11-26</td><td>V0</td><td>1</td><td>squelette</td><td>39</td><td>98.73</td><td>None</td><td>None</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Journal des étapes</h2>
+    <article class="card" id="etape-1">
+      <h3>Étape 1 — Squelette du projet (V0)</h3>
+      <p class="meta muted">2026-11-26 · <code>2026-11-26-etape-01-squelette.md</code></p>
+      <div class="body"><h2>Résumé</h2>
+<p>Mise en place du squelette complet : un backend FastAPI qui expose son état et celui de ses
+dépendances (Postgres, Ollama), une page d'état React, et une stack Docker qui démarre en une
+seule commande (<code>docker compose up</code>) avec hot reload sous Windows. L'outillage qualité (ruff,
+mypy strict, pytest avec seuil de couverture, pre-commit) et le rapport de suivi sont en place
+avant toute fonctionnalité métier.</p>
+<h2>Changements</h2>
+<p><strong>Repo et conventions</strong></p>
+<ul>
+<li>Arborescence : <code>backend/</code>, <code>frontend/</code>, <code>data/</code> (<code>real/</code>, <code>synthetic/</code>), <code>eval/</code>, <code>scripts/</code>, <code>docs/</code> (<code>journal/</code>, <code>adr/</code>, <code>metrics/</code>, <code>report/</code>).</li>
+<li><code>.gitignore</code>, <code>.gitattributes</code> (LF forcé), <code>.editorconfig</code>, <code>.dockerignore</code>, <code>.env.example</code> documenté.</li>
+<li><code>data/README.md</code> : convention de dossiers ; <code>data/real/</code> (et l'ancien nom <code>data/raw/</code>) bloqués par <code>.gitignore</code> <strong>et</strong> par un hook pre-commit.</li>
+<li><code>CLAUDE.md</code> mis à jour : convention <code>data/real/</code> + <code>data/synthetic/</code>, et règle des accès Postgres séparés (propriétaire, <code>telemetry_reader</code>, <code>agent_state_writer</code>).</li>
+</ul>
+<p><strong>Backend</strong> (<code>backend/src/race_telemetry_agent/</code>)</p>
+<ul>
+<li><code>config.py</code> : <code>Settings</code> (pydantic-settings) — <code>DATABASE_URL</code>, <code>OLLAMA_BASE_URL</code>, <code>OLLAMA_MODEL</code>, <code>LOG_LEVEL</code>, <code>HEALTH_CHECK_TIMEOUT_S</code> (2 s). Pas de valeur par défaut pour les URLs : une variable manquante fait échouer le démarrage.</li>
+<li><code>logging_config.py</code> : logs JSON via structlog, y compris ceux d'uvicorn.</li>
+<li><code>db.py</code> : moteur SQLAlchemy async (psycopg 3) unique, créé au démarrage, <code>dispose()</code> à l'arrêt.</li>
+<li><code>services/health_checks.py</code> : <code>check_postgres</code> (<code>SELECT 1</code>) et <code>check_ollama</code> (<code>GET /api/tags</code> + présence du modèle). Ne lèvent jamais ; durée totale bornée par <code>asyncio.timeout</code>.</li>
+<li><code>api/health.py</code> : <code>GET /health</code> (état détaillé, toujours 200, <code>ok</code> | <code>degraded</code>, vérifications en parallèle) et <code>GET /health/live</code> (liveness, sans dépendance).</li>
+<li><code>main.py</code> : factory <code>create_app()</code> lancée par <code>uvicorn --factory</code>.</li>
+<li><code>Dockerfile</code> : build en deux étapes (<code>ghcr.io/astral-sh/uv:python3.13-bookworm-slim</code>, puis <code>python:3.13-slim-bookworm</code>), <code>uv sync --frozen --no-dev</code>, utilisateur non root, healthcheck sur <code>/health/live</code>.</li>
+</ul>
+<p><strong>Frontend</strong> (<code>frontend/</code>)</p>
+<ul>
+<li>React 19.3.1 + Vite 8.3.8 + TypeScript 7.0.2, versions épinglées en exact.</li>
+<li>Page d'état : appelle <code>/api/health</code> toutes les 10 s et affiche une carte par service.</li>
+<li>Graphique Plotly factice (<code>react-plotly.js</code> 4.1.0 + <code>plotly.js-dist-min</code> 4.3.0), chargé à la demande, pour valider l'intégration avant les vrais graphiques.</li>
+<li>Proxy Vite <code>/api</code> → backend ; polling activable (<code>VITE_USE_POLLING</code>).</li>
+<li><code>Dockerfile</code> de développement (<code>node:22-alpine</code>, <code>npm ci</code>, hot reload).</li>
+</ul>
+<p><strong>Infra</strong> (<code>docker-compose.yml</code>)</p>
+<ul>
+<li><code>postgres:16-alpine</code> (volume <code>pgdata</code>, healthcheck <code>pg_isready</code>), <code>backend</code> (attend Postgres sain, <code>--reload</code>, <code>WATCHFILES_FORCE_POLLING</code>), <code>frontend</code> (attend le backend sain).</li>
+<li>Ollama sur l'hôte via <code>host.docker.internal</code> (<code>extra_hosts: host-gateway</code> pour Linux).</li>
+<li>Valeurs par défaut partout : la stack démarre même sans <code>.env</code>.</li>
+</ul>
+<p><strong>Qualité</strong></p>
+<ul>
+<li>Workspace uv à la racine (voir ADR 0001), dépendances ajoutées avec <code>uv add</code>.</li>
+<li>ruff (lint + format), mypy strict (plugin pydantic), pytest + pytest-cov (<code>fail_under = 80</code>), tests async via le plugin anyio.</li>
+<li>pre-commit : hooks standards, ruff/mypy/<code>uv lock --check</code> en local via <code>uv run</code>, <code>forbid-real-data</code>. <code>CLAUDE.md</code> et <code>.claude/</code> sont exclus des hooks qui réécrivent les fichiers.</li>
+</ul>
+<p><strong>Rapport de suivi</strong></p>
+<ul>
+<li><code>scripts/build_report.py</code> + <code>scripts/templates/report.html.j2</code> : HTML autonome (CSS intégré) généré à partir de <code>docs/journal/*.md</code> (markdown-it-py, HTML brut échappé) et de <code>docs/metrics/history.json</code>.</li>
+</ul>
+<h2>Décisions et alternatives écartées</h2>
+<table>
+<thead>
+<tr>
+<th>Décision</th>
+<th>Alternative écartée</th>
+<th>Raison</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Workspace uv à la racine, backend membre</td>
+<td>Projet uv autonome dans <code>backend/</code></td>
+<td>Un seul <code>uv.lock</code>, commandes qualité et scripts lancés depuis la racine (ADR 0001).</td>
+</tr>
+<tr>
+<td><code>/health</code> toujours 200 + <code>/health/live</code> séparé</td>
+<td>503 si une dépendance est en panne</td>
+<td>La page d'état doit afficher la panne ; le healthcheck Docker ne doit pas redémarrer l'API parce qu'Ollama est éteint.</td>
+</tr>
+<tr>
+<td><code>asyncio.timeout</code> global en plus du timeout httpx</td>
+<td>Timeout httpx seul</td>
+<td>Le timeout httpx s'applique phase par phase : une réponse lente pourrait dépasser 2 s au total.</td>
+</tr>
+<tr>
+<td>Moteur SQLAlchemy créé dans le lifespan</td>
+<td>Moteur créé à chaque <code>/health</code></td>
+<td>Pool réutilisé. Le checkpointer et les outils de données auront des accès séparés (voir étape 2).</td>
+</tr>
+<tr>
+<td>psycopg 3</td>
+<td>asyncpg</td>
+<td>Même driver que le checkpointer Postgres de LangGraph.</td>
+</tr>
+<tr>
+<td>structlog</td>
+<td>python-json-logger</td>
+<td>Contexte lié (<code>request_id</code> plus tard) et rendu JSON des logs uvicorn.</td>
+</tr>
+<tr>
+<td><code>plotly.js-dist-min</code> + factory, import paresseux</td>
+<td><code>plotly.js</code> compilé par Vite</td>
+<td>Évite de reconstruire plotly depuis ses sources ; ne bloque pas le premier affichage.</td>
+</tr>
+<tr>
+<td>Vite 8 / TS 7 (versions actuelles)</td>
+<td>Vite 7 / TS 5 du plan initial</td>
+<td>Validé a posteriori ; le build passe. Règle désormais : tout saut de majeure est proposé avant d'être appliqué.</td>
+</tr>
+<tr>
+<td>Tests via <code>httpx.AsyncClient</code> + <code>ASGITransport</code> + anyio</td>
+<td><code>TestClient</code> Starlette, pytest-asyncio</td>
+<td>Avertissement de dépréciation de <code>TestClient</code> ; anyio est déjà présent (FastAPI).</td>
+</tr>
+<tr>
+<td>Seuil de couverture 80 %</td>
+<td>Seuil plus élevé</td>
+<td>Garde-fou réaliste quand l'agent arrivera, sans pousser vers des tests de remplissage.</td>
+</tr>
+<tr>
+<td><code>docs/report/index.html</code> commité</td>
+<td>Fichier ignoré</td>
+<td>Rapport visible directement sur GitHub (projet portfolio).</td>
+</tr>
+</tbody>
+</table>
+<h2>Tests ajoutés</h2>
+<p>39 tests, couverture 98,7 % (seuil 80 %).</p>
+<ul>
+<li><code>backend/tests/test_config.py</code> (11) : chargement depuis l'environnement et <code>.env</code>, priorité de l'environnement sur <code>.env</code>, valeur par défaut de <code>LOG_LEVEL</code>, variables manquantes ou invalides, cache.</li>
+<li><code>backend/tests/test_health.py</code> (19) :
+<ul>
+<li><code>/health/live</code> sans dépendance ;</li>
+<li><code>/health</code> à l'état <code>ok</code> et <code>degraded</code> (toujours 200) ;</li>
+<li><code>/health</code> répond en ~1 × timeout quand Postgres <strong>et</strong> Ollama bloquent 30 s ;</li>
+<li>timeout par défaut à 2 s ;</li>
+<li><code>dispose()</code> du moteur appelé à l'arrêt ;</li>
+<li><code>check_ollama</code> (modèle présent ou absent, tag <code>:latest</code>, erreur HTTP, injoignable, durée totale bornée) ;</li>
+<li><code>check_postgres</code> (ok, erreur, timeout).</li>
+</ul>
+</li>
+<li><code>scripts/tests/test_build_report.py</code> (9) : rapport vide, sources absentes, tri et titres du journal, rendu Markdown et échappement du HTML brut, nom de fichier invalide, tableau de métriques, historique invalide, CLI.</li>
+</ul>
+<p>Vérifications manuelles : <code>docker compose up</code> depuis zéro (3 services, healthchecks verts), hot reload backend et frontend, <code>npm run build</code>, hook <code>forbid-real-data</code> déclenché par <code>git add -f</code>.</p>
+<h2>Limites connues et prochaine étape</h2>
+<ul>
+<li><strong>Ollama</strong> n'est pas installé sur le poste de développement : <code>/health</code> renvoie <code>degraded</code>. Le chemin <code>ok</code> n'est testé qu'avec des doublures.</li>
+<li><strong>Plotly</strong> : le chunk pèse 4,6 Mo (1,4 Mo en gzip), d'où un avertissement de taille au build. À réduire plus tard avec un bundle Plotly sur mesure (traces utilisées seulement).</li>
+<li><strong>Rendu visuel</strong> de la page d'état non vérifié automatiquement (pas de test frontend ni de test E2E).</li>
+<li><strong>Typecheck du frontend</strong> absent de pre-commit (Node local 20.11 trop ancien) ; il se lance dans le conteneur.</li>
+<li><strong>Base de données</strong> : un seul utilisateur Postgres ; l'utilisateur en lecture seule viendra avec la base métier.</li>
+<li><strong>Dépendances front</strong> : après un changement de <code>package.json</code>, il faut <code>docker compose up -d --build -V frontend</code> (volume anonyme <code>node_modules</code>).</li>
+</ul>
+<p><strong>Prochaine étape (V0 · étape 2)</strong> : jeu de données synthétique (générateur à graine fixe, même schéma que les données réelles), interface <code>DataSource</code>, schéma Postgres avec migrations Alembic et ingestion.</p>
+</div>
+    </article>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,43 @@
+# --- Secrets / environnement ---------------------------------------------
+.env
+.env.*
+!.env.example
+
+# --- Données : les vraies données ne sont JAMAIS commitées -----------------
+# Convention : voir data/README.md. Aucune exception : le dossier entier est ignoré.
+data/real/
+# Ancien nom (CLAUDE.md) : bloqué aussi, par sécurité
+data/raw/
+# Données synthétiques : la sortie générée est régénérable, le générateur est versionné
+data/synthetic/generated/
+
+# --- Python ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# --- Node / frontend ---------------------------------------------------------
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+npm-debug.log*
+
+# --- Éditeurs / OS -------------------------------------------------------------
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Claude Code : réglages locaux --------------------------------------------
+.claude/settings.local.json

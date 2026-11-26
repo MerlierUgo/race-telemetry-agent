@@ -1,0 +1,12 @@
+[
+  {
+    "date": "2026-11-26",
+    "version": "V0",
+    "step": 1,
+    "slug": "squelette",
+    "tests": 39,
+    "coverage": 98.73,
+    "eval_score": null,
+    "eval_latency_ms_avg": null
+  }
+]

@@ -4,7 +4,24 @@ import pytest
 
 from race_telemetry_agent.config import Settings, get_settings
 
-ENV_VARS = ("DATABASE_URL", "OLLAMA_BASE_URL", "OLLAMA_MODEL", "LOG_LEVEL")
+# Toutes les variables lues par Settings : neutralisées pour isoler les tests du poste.
+ENV_VARS = (
+    "DATABASE_URL",
+    "LOG_LEVEL",
+    "LLM_PROVIDER",
+    "MISTRAL_API_KEY",
+    "MISTRAL_MODEL",
+    "MISTRAL_BASE_URL",
+    "OLLAMA_BASE_URL",
+    "OLLAMA_MODEL",
+    "AZURE_OPENAI_ENDPOINT",
+    "AZURE_OPENAI_API_KEY",
+    "AZURE_OPENAI_DEPLOYMENT",
+    "AZURE_OPENAI_API_VERSION",
+    "HEALTH_CHECK_TIMEOUT_S",
+    "LLM_HEALTH_CACHE_TTL_S",
+    "LLM_HEALTH_CACHE_FAILURE_TTL_S",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -22,10 +39,13 @@ def _isolated_env(
 
 @pytest.fixture
 def settings() -> Settings:
+    """Paramètres de test : fournisseur Mistral, avec une clé sentinelle qui ne doit
+    jamais apparaître dans une réponse HTTP ni dans un log."""
     return Settings(
         database_url="postgresql+psycopg://user:pwd@localhost:5432/db",  # type: ignore[arg-type]
-        ollama_base_url="http://ollama.test:11434",  # type: ignore[arg-type]
-        ollama_model="qwen2.5:7b",
+        llm_provider="mistral",
+        mistral_api_key="sk-test-NE-DOIT-JAMAIS-FUIR-42",  # type: ignore[arg-type]
+        mistral_model="mistral-small-latest",
         log_level="INFO",
         _env_file=None,
     )

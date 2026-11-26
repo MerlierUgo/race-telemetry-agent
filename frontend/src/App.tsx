@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { fetchHealth, type HealthResponse, type ServiceStatus } from "./api/health";
+import {
+  fetchHealth,
+  LLM_PROVIDER_LABELS,
+  type HealthResponse,
+  type ServiceStatus,
+} from "./api/health";
 import { DemoChart } from "./components/DemoChart";
 import { ServiceStatusCard } from "./components/ServiceStatus";
 
@@ -69,9 +74,13 @@ export default function App() {
           status={services?.postgres ?? null}
         />
         <ServiceStatusCard
-          name="Ollama"
-          description="LLM local (hors Docker)"
-          status={services?.ollama ?? null}
+          name="LLM"
+          description={
+            state.kind === "ready"
+              ? `Fournisseur : ${LLM_PROVIDER_LABELS[state.health.llm_provider]}`
+              : "Fournisseur LLM"
+          }
+          status={services?.llm ?? null}
         />
       </ul>
 

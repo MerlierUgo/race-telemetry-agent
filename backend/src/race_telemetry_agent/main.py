@@ -11,6 +11,7 @@ from race_telemetry_agent.api import health
 from race_telemetry_agent.config import Settings, get_settings
 from race_telemetry_agent.db import create_engine
 from race_telemetry_agent.logging_config import configure_logging
+from race_telemetry_agent.services.health_checks import CachedCheck
 
 logger = structlog.get_logger(__name__)
 
@@ -23,7 +24,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.engine = create_engine(settings)
-        logger.info("app.startup", version=__version__, ollama_model=settings.ollama_model)
+        app.state.llm_health_cache = CachedCheck(
+            ttl_s=settings.llm_health_cache_ttl_s,
+            failure_ttl_s=settings.llm_health_cache_failure_ttl_s,
+        )
+        # Jamais de secret dans les logs : seul le nom du fournisseur est tracé.
+        logger.info(
+            "app.startup",
+            version=__version__,
+            llm_provider=settings.llm_provider,
+            real_data_allowed=settings.real_data_allowed,
+        )
         try:
             yield
         finally:

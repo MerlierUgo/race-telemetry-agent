@@ -32,11 +32,22 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-telemetry}:${POSTGRES_PASSWORD:-telemetry}@postgres:5432/${POSTGRES_DB:-telemetry}
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      # --- LLM : seul le fournisseur choisi doit être renseigné (variables vides ignorées) ---
+      LLM_PROVIDER: ${LLM_PROVIDER:-mistral}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      MISTRAL_MODEL: ${MISTRAL_MODEL:-mistral-small-latest}
+      # Service `ollama` du profil "llm" (docker compose --profile llm up)
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+      AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-}
+      AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-}
+      LLM_HEALTH_CACHE_TTL_S: ${LLM_HEALTH_CACHE_TTL_S:-60}
+      LLM_HEALTH_CACHE_FAILURE_TTL_S: ${LLM_HEALTH_CACHE_FAILURE_TTL_S:-10}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       WATCHFILES_FORCE_POLLING: ${WATCHFILES_FORCE_POLLING:-true}
-    # Ollama tourne sur l'hôte : ce nom résout vers la machine (natif sous Docker Desktop,
+    # Permet de joindre un service de la machine hôte si besoin (natif sous Docker Desktop,
     # ajouté explicitement pour Linux).
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -84,5 +95,24 @@ services:
     ports:
       - "${FRONTEND_PORT:-5173}:5173"
 
+  # LLM local optionnel : démarré uniquement avec `docker compose --profile llm up`.
+  # Le backend n'en dépend pas (le fournisseur par défaut est Mistral).
+  ollama:
+    image: ollama/ollama:0.40.18
+    profiles: ["llm"]
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
 volumes:
   pgdata:
+  # Modèles téléchargés par Ollama (plusieurs Go) : conservés entre deux `up`.
+  ollama_models:

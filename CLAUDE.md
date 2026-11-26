@@ -3,7 +3,8 @@
 ## Objectif
 Assistant conversationnel (agent IA) qui permet à des ingénieurs de poser des questions en langage naturel
 sur des données de télémétrie pneumatique de course et d'obtenir des réponses chiffrées et des graphiques.
-Projet portfolio, pensé « prod-ready » : 100 % local, conteneurisé, déployable plus tard sur Azure.
+Projet portfolio, pensé « prod-ready » : conteneurisé, exécutable en local (seul le LLM de développement
+est une API externe, Mistral ; Ollama local en option), déployable plus tard sur Azure.
 
 ## Utilisateurs cibles (personas)
 - **Ingénieur pneumatique** : comprendre l'échauffement des pneus selon les conditions.
@@ -23,8 +24,16 @@ Exemples de questions (à compléter avec les vraies colonnes du jeu de données
   Le développement se fait sur un jeu de données synthétique de même schéma, dont le générateur
   vit dans `data/synthetic/` (sa sortie, `data/synthetic/generated/`, n'est pas commitée).
   L'accès aux données passe par une interface `DataSource` interchangeable (synthétique / réel / FastF1).
-- **LLM** : open source, local, via Ollama. Le fournisseur est isolé derrière une seule couche
-  (abstraction LangChain) pour pouvoir basculer vers Azure OpenAI par configuration.
+- **LLM** : fournisseur choisi par configuration, `LLM_PROVIDER` = `mistral` | `ollama` | `azure_openai`,
+  isolé derrière une seule couche (abstraction LangChain) : changer de fournisseur ne touche pas l'agent.
+  - Développement : **Mistral** (API, plan gratuit « Experiment »). Les données envoyées peuvent servir
+    à l'entraînement → **données synthétiques uniquement** avec ce fournisseur.
+  - **Ollama** : service Docker optionnel (profil compose `llm`, image `ollama/ollama`, volume nommé).
+  - **Azure OpenAI** : cible de déploiement.
+  - Les clés API sont des `SecretStr` : jamais loggées, jamais renvoyées par l'API (dont `/health`),
+    jamais commitées (`.env` uniquement).
+- **Données réelles et LLM** : `RealDataSource` refuse de démarrer si `LLM_PROVIDER` n'est ni `ollama`
+  ni `azure_openai` (fournisseurs qui n'entraînent pas leurs modèles sur les données reçues).
 - **Sécurité** : l'agent accède à la base avec un utilisateur Postgres en lecture seule,
   uniquement via des outils typés et des requêtes paramétrées (pas de SQL libre en V0),
   avec une limite de lignes renvoyées.
@@ -42,7 +51,7 @@ Exemples de questions (à compléter avec les vraies colonnes du jeu de données
 |---|---|
 | Données | PostgreSQL 16 (Docker), SQLAlchemy, Alembic, script d'ingestion pandas |
 | Agent | LangGraph (un seul agent outillé), checkpointer Postgres pour la mémoire de conversation |
-| LLM | Ollama (modèle 7–8B avec tool calling), via abstraction LangChain |
+| LLM | Configurable (`LLM_PROVIDER`), via abstraction LangChain : Mistral en développement (`mistral-small-latest`, tool calling) · Ollama optionnel en Docker (modèle 7–8B avec tool calling) · Azure OpenAI en cible |
 | Entity resolution | Couche sémantique YAML (entités, métriques, synonymes, unités) + rapidfuzz |
 | Graphiques | Plotly, via des fonctions de graphique prédéfinies (pas d'exécution de code généré) |
 | Backend | FastAPI, Pydantic, streaming des réponses (SSE) |

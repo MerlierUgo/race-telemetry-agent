@@ -8,13 +8,22 @@ export interface ServiceStatus {
   detail: string | null;
 }
 
+export type LLMProvider = "mistral" | "ollama" | "azure_openai";
+
+export const LLM_PROVIDER_LABELS: Record<LLMProvider, string> = {
+  mistral: "Mistral (API)",
+  ollama: "Ollama (local)",
+  azure_openai: "Azure OpenAI",
+};
+
 export interface HealthResponse {
   status: "ok" | "degraded";
   version: string;
+  llm_provider: LLMProvider;
   services: {
     api: ServiceStatus;
     postgres: ServiceStatus;
-    ollama: ServiceStatus;
+    llm: ServiceStatus;
   };
 }
 

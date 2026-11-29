@@ -16,6 +16,10 @@ htmlcov/
 .env.*
 !.env.example
 data/
+# Redondant avec data/ ci-dessus, mais explicite : ne doit jamais disparaître
+# si data/ est un jour ré-inclus en partie (ex. data/synthetic/).
+data/real/
+data/raw/
 
 # Inutile à l'exécution
 docs/

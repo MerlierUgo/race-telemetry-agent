@@ -37,6 +37,13 @@ Exemples de questions (à compléter avec les vraies colonnes du jeu de données
 - **Sécurité** : l'agent accède à la base avec un utilisateur Postgres en lecture seule,
   uniquement via des outils typés et des requêtes paramétrées (pas de SQL libre en V0),
   avec une limite de lignes renvoyées.
+- **Données réelles et assistant de code** : Claude ne lit JAMAIS `data/real/` (ni `data/raw/`) :
+  ni contenu, ni colonnes, ni schéma, ni aperçu, ni liste détaillée, même pour déboguer
+  (pas de cat/head/ls, pas de pandas/pyarrow sur ces chemins, pas de Read/Grep/Glob).
+  Tout ce qu'il lit part vers une API tierce. Même interdiction pour `.env` (clés API).
+  Garde-fou technique : `permissions.deny` dans `.claude/settings.json` (commité).
+  Le code qui lit les données réelles (`RealDataSource`, mapping) est testé uniquement
+  avec des fixtures aux noms inventés ; `data/real/mapping.yaml` est écrit à la main par l'utilisateur.
 - **Accès Postgres séparés** : rôle propriétaire (migrations Alembic uniquement), rôle `telemetry_reader`
   en lecture seule sur le schéma `telemetry` (outils de l'agent, via SQLAlchemy), rôle `agent_state_writer`
   sur le schéma `agent_state` (checkpointer LangGraph, via un pool psycopg).

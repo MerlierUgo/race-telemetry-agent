@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(./data/real/**)",
+      "Edit(./data/real/**)",
+      "Read(./data/raw/**)",
+      "Edit(./data/raw/**)",
+      "Read(./.env)",
+      "Edit(./.env)",
+      "Read(./**/.env)",
+      "Edit(./**/.env)",
+      "Bash(*data/real*)",
+      "Bash(*data\\real*)",
+      "Bash(*data/raw*)",
+      "Bash(*data\\raw*)",
+      "PowerShell(*data/real*)",
+      "PowerShell(*data\\real*)",
+      "PowerShell(*data/raw*)",
+      "PowerShell(*data\\raw*)"
+    ]
+  }
+}

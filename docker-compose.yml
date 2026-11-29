@@ -1,6 +1,7 @@
 # Environnement de développement : `docker compose up`
 # Les variables sont lues depuis `.env` (voir `.env.example`) ; des valeurs par défaut
 # permettent de démarrer sans `.env`.
+# Les ports publiés sont liés à 127.0.0.1 : rien n'est accessible depuis le réseau.
 name: race-telemetry-agent
 
 services:
@@ -12,7 +13,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-telemetry}
       POSTGRES_DB: ${POSTGRES_DB:-telemetry}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -22,16 +23,49 @@ services:
       retries: 10
       start_period: 5s
 
-  backend:
+  # Initialisation ponctuelle de la base, à chaque `up` (idempotente) :
+  #   1. amorçage en superutilisateur : rôles, mots de passe, schémas ;
+  #   2. migrations Alembic en tant que telemetry_owner.
+  # Seul service à recevoir le compte superutilisateur et les mots de passe des rôles.
+  db-init:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    restart: unless-stopped
+    image: race-telemetry-agent-backend:dev
+    restart: "no"
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-telemetry}:${POSTGRES_PASSWORD:-telemetry}@postgres:5432/${POSTGRES_DB:-telemetry}
+      BOOTSTRAP_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-telemetry}:${POSTGRES_PASSWORD:-telemetry}@postgres:5432/${POSTGRES_DB:-telemetry}
+      TELEMETRY_OWNER_PASSWORD: ${TELEMETRY_OWNER_PASSWORD:?à définir dans .env (voir .env.example)}
+      TELEMETRY_READER_PASSWORD: ${TELEMETRY_READER_PASSWORD:?à définir dans .env (voir .env.example)}
+      AGENT_STATE_WRITER_PASSWORD: ${AGENT_STATE_WRITER_PASSWORD:?à définir dans .env (voir .env.example)}
+      TELEMETRY_READER_STATEMENT_TIMEOUT_MS: ${TELEMETRY_READER_STATEMENT_TIMEOUT_MS:-5000}
+      MIGRATIONS_DATABASE_URL: postgresql+psycopg://telemetry_owner:${TELEMETRY_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-telemetry}
+    command:
+      - sh
+      - -c
+      - python -m race_telemetry_agent.db.bootstrap && python -m race_telemetry_agent.db.migrate upgrade head
+    # Code monté : une migration créée sur l'hôte s'applique sans reconstruire l'image.
+    volumes:
+      - ./backend/src:/app/backend/src
+    # Le HEALTHCHECK de l'image vise l'API : sans objet pour une tâche ponctuelle.
+    healthcheck:
+      disable: true
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: race-telemetry-agent-backend:dev
+    restart: unless-stopped
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      # Rôle en lecture seule : le backend n'a aucun droit d'écriture sur la télémétrie.
+      DATABASE_URL: postgresql+psycopg://telemetry_reader:${TELEMETRY_READER_PASSWORD:?à définir dans .env (voir .env.example)}@postgres:5432/${POSTGRES_DB:-telemetry}
       # --- LLM : seul le fournisseur choisi doit être renseigné (variables vides ignorées) ---
       LLM_PROVIDER: ${LLM_PROVIDER:-mistral}
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
@@ -66,7 +100,7 @@ services:
     volumes:
       - ./backend/src:/app/backend/src
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     healthcheck:
       test:
         - CMD
@@ -93,7 +127,7 @@ services:
       # Volume anonyme : les node_modules Linux de l'image ne sont pas masqués par le montage.
       - /app/node_modules
     ports:
-      - "${FRONTEND_PORT:-5173}:5173"
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
 
   # LLM local optionnel : démarré uniquement avec `docker compose --profile llm up`.
   # Le backend n'en dépend pas (le fournisseur par défaut est Mistral).
@@ -104,7 +138,7 @@ services:
     volumes:
       - ollama_models:/root/.ollama
     ports:
-      - "${OLLAMA_PORT:-11434}:11434"
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
     healthcheck:
       test: ["CMD", "ollama", "list"]
       interval: 10s

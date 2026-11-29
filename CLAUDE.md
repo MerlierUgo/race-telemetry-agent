@@ -23,7 +23,9 @@ Exemples de questions (à compléter avec les vraies colonnes du jeu de données
   bloqué par `.gitignore` et par le hook pre-commit `forbid-real-data` (convention : `data/README.md`).
   Le développement se fait sur un jeu de données synthétique de même schéma, dont le générateur
   vit dans `data/synthetic/` (sa sortie, `data/synthetic/generated/`, n'est pas commitée).
-  L'accès aux données passe par une interface `DataSource` interchangeable (synthétique / réel / FastF1).
+  L'accès aux données passe par une interface `DataSource` interchangeable (synthétique / réel / FastF1),
+  utilisée UNIQUEMENT pour l'ingestion vers Postgres. Les outils de l'agent n'utilisent jamais
+  `DataSource` : ils interrogent Postgres via le rôle `telemetry_reader`.
 - **LLM** : fournisseur choisi par configuration, `LLM_PROVIDER` = `mistral` | `ollama` | `azure_openai`,
   isolé derrière une seule couche (abstraction LangChain) : changer de fournisseur ne touche pas l'agent.
   - Développement : **Mistral** (API, plan gratuit « Experiment »). Les données envoyées peuvent servir
@@ -47,6 +49,9 @@ Exemples de questions (à compléter avec les vraies colonnes du jeu de données
 - **Accès Postgres séparés** : rôle propriétaire (migrations Alembic uniquement), rôle `telemetry_reader`
   en lecture seule sur le schéma `telemetry` (outils de l'agent, via SQLAlchemy), rôle `agent_state_writer`
   sur le schéma `agent_state` (checkpointer LangGraph, via un pool psycopg).
+  Rôles et schémas sont créés par l'amorçage (`db.bootstrap`, superutilisateur, service `db-init`),
+  tables et droits par Alembic (`db.migrate`, rôle `telemetry_owner`). Les tables sont définies une
+  seule fois dans `db/schema.py` (voir ADR 0003).
 - **Configuration** : tout passe par des variables d'environnement (`.env`, pydantic-settings). Rien en dur.
 - **Qualité** : chaque fonctionnalité arrive avec ses tests pytest. Code typé, ruff + mypy propres.
 - **Méthode** : travailler par petites étapes. Proposer un plan avant de coder chaque étape,

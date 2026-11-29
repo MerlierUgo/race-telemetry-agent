@@ -6,7 +6,7 @@ import { defineConfig } from "vite";
 const usePolling = (process.env.VITE_USE_POLLING ?? "true").toLowerCase() === "true";
 
 // URL du backend vue depuis le serveur Vite (dans Docker : le service `backend`).
-const backendUrl = process.env.BACKEND_URL ?? "http://localhost:8000";
+const backendUrl = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 
 export default defineConfig({
   plugins: [react()],

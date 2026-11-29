@@ -36,6 +36,11 @@ files = ["backend/src", "backend/tests", "scripts"]
 exclude = ["^frontend/"]
 explicit_package_bases = true
 
+[[tool.mypy.overrides]]
+# Client Docker (utilisé par testcontainers) : pas de stubs publiés.
+module = ["docker", "docker.*"]
+ignore_missing_imports = true
+
 [tool.pydantic-mypy]
 init_forbid_extra = true
 init_typed = true
@@ -46,6 +51,9 @@ warn_required_dynamic_aliases = true
 testpaths = ["backend/tests", "scripts/tests"]
 addopts = "-ra --strict-markers --import-mode=importlib"
 pythonpath = ["scripts"]
+markers = [
+    "integration: tests sur un vrai PostgreSQL jetable (testcontainers) ; lancés depuis l'hôte, sautés si Docker est absent",
+]
 
 [tool.coverage.run]
 source = ["race_telemetry_agent", "scripts"]
@@ -68,4 +76,5 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
+    "testcontainers[postgres]>=4.15.0",
 ]

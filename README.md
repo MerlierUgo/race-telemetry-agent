@@ -5,7 +5,8 @@ aux questions d'ingénieurs sur des données de télémétrie pneumatique de cou
 Conteneurisé (PostgreSQL, FastAPI, React), LLM configurable (Mistral, Ollama ou Azure OpenAI),
 pensé pour être déployé plus tard sur Azure.
 
-> **État** : V0, étape 1 — squelette (API `/health`, page d'état, infra Docker, outillage qualité).
+> **État** : V0, étape 2 en cours — rôles PostgreSQL, schéma `telemetry` et migrations Alembic
+> (bloc A). Données synthétiques et ingestion à venir.
 
 ## Prérequis
 
@@ -45,9 +46,12 @@ docker compose exec ollama ollama pull qwen2.5:7b   # une fois ; modèles conser
 ## Lancement
 
 ```bash
-cp .env.example .env      # puis renseigner MISTRAL_API_KEY
+cp .env.example .env      # puis renseigner MISTRAL_API_KEY et les 3 mots de passe des rôles
 docker compose up
 ```
+
+Au démarrage, le service ponctuel `db-init` prépare la base (voir [Base de données](#base-de-données)),
+puis le backend démarre une fois `db-init` terminé avec succès.
 
 | Service | URL |
 |---|---|
@@ -55,7 +59,12 @@ docker compose up
 | API — état détaillé | http://localhost:8000/health |
 | API — liveness | http://localhost:8000/health/live |
 | API — documentation OpenAPI | http://localhost:8000/docs |
-| PostgreSQL | `localhost:5432` |
+| PostgreSQL | `127.0.0.1:5432` |
+
+Les ports publiés sont liés à `127.0.0.1` : ces services ne sont accessibles que depuis la
+machine hôte, jamais depuis le réseau. Pour s'y connecter depuis un programme, utiliser
+`127.0.0.1` plutôt que `localhost` : sous Windows, `localhost` essaie d'abord `::1`, où rien
+n'écoute (connexion PostgreSQL retardée jusqu'au délai d'expiration, environ 2 s en HTTP).
 
 `/health` vérifie Postgres et le fournisseur LLM configuré (appel léger : liste des modèles,
 sans génération). Le résultat LLM est mis en cache pour ne pas consommer le quota de l'API à
@@ -66,6 +75,56 @@ ne reste pas affichée.
 Le code backend (`backend/src`) et frontend (`frontend/`) est monté dans les conteneurs :
 toute modification est rechargée à chaud.
 
+## Base de données
+
+PostgreSQL 16, trois rôles applicatifs aux droits séparés (détails : [ADR 0003](docs/adr/0003-roles-et-schemas-postgres.md)) :
+
+| Rôle | Droits | Utilisé par |
+|---|---|---|
+| superutilisateur (`POSTGRES_USER`) | tout | `db-init` uniquement (amorçage) |
+| `telemetry_owner` | propriétaire du schéma `telemetry` | migrations Alembic, ingestion |
+| `telemetry_reader` | `SELECT` sur `telemetry`, rien d'autre | backend, outils de l'agent |
+| `agent_state_writer` | propriétaire du schéma `agent_state` | checkpointer LangGraph (étape 3) |
+
+À chaque `docker compose up`, `db-init` (idempotent) :
+1. **amorce** la base en superutilisateur : crée les rôles s'ils manquent, réapplique leurs mots
+   de passe (lus dans `.env`), crée les schémas, retire `CREATE` sur `public` ;
+2. **migre** le schéma `telemetry` jusqu'à la dernière révision, en tant que `telemetry_owner`.
+
+Les tables sont définies une seule fois, en SQLAlchemy Core, dans
+[`db/schema.py`](backend/src/race_telemetry_agent/db/schema.py). Les migrations sont écrites
+explicitement et un test vérifie qu'une base migrée correspond à ce module.
+
+**Migrations** (Alembic configuré dans le code, sans `alembic.ini`) :
+
+```bash
+# Dans Docker (même configuration que db-init)
+docker compose run --rm db-init python -m race_telemetry_agent.db.migrate current
+docker compose run --rm db-init python -m race_telemetry_agent.db.migrate upgrade head
+docker compose run --rm db-init python -m race_telemetry_agent.db.migrate downgrade base
+docker compose run --rm db-init python -m race_telemetry_agent.db.migrate history
+
+# Depuis l'hôte (MIGRATIONS_DATABASE_URL pointant sur 127.0.0.1, voir .env.example)
+uv run python -m race_telemetry_agent.db.migrate upgrade head
+
+# Nouvelle révision, après modification de db/schema.py : fichier
+# backend/src/race_telemetry_agent/db/migrations/versions/0002_<message>.py, à relire
+uv run python -m race_telemetry_agent.db.migrate revision -m "ajout colonne" --rev-id 0002 --autogenerate
+uv run python -m race_telemetry_agent.db.migrate revision -m "migration manuelle" --rev-id 0003
+```
+
+`downgrade base` supprime les tables et les droits du lecteur, mais jamais les rôles ni les schémas.
+L'amorçage seul : `python -m race_telemetry_agent.db.bootstrap`.
+
+**Tests d'intégration** : ils démarrent leur propre PostgreSQL jetable (testcontainers) et
+tournent **depuis l'hôte**, jamais dans le conteneur backend : aucun socket Docker n'est monté
+dans un conteneur. Sans Docker, ils sont sautés.
+
+```bash
+uv run pytest -m integration        # droits des rôles, amorçage, migrations
+uv run pytest -m "not integration"  # tests rapides, sans Docker
+```
+
 ## Commandes utiles
 
 ```bash
@@ -73,7 +132,7 @@ toute modification est rechargée à chaud.
 uv sync
 
 # Qualité
-uv run pytest --cov             # tests + couverture
+uv run pytest --cov             # tests + couverture (intégration comprise si Docker tourne)
 uv run ruff check .             # lint
 uv run ruff format .            # formatage
 uv run mypy                     # typage strict
@@ -95,14 +154,15 @@ docker compose logs -f backend  # logs JSON du backend
 docker compose exec frontend npm run typecheck
 docker compose down             # arrêter (les données Postgres sont conservées)
 docker compose down -v          # arrêter ET supprimer le volume Postgres
-# ⚠️ POSTGRES_USER / POSTGRES_PASSWORD ne sont appliqués qu'à la CRÉATION du volume :
-# après les avoir changés dans .env, recréer le volume (down -v) ou modifier le rôle en SQL.
+# ⚠️ POSTGRES_USER / POSTGRES_PASSWORD (superutilisateur) ne sont appliqués qu'à la CRÉATION
+# du volume : après les avoir changés, recréer le volume (down -v) ou modifier le rôle en SQL.
+# Les mots de passe des 3 rôles applicatifs, eux, sont réappliqués à chaque `up` par db-init.
 ```
 
 Pour lancer le backend hors Docker (Postgres restant dans Docker) :
 
 ```bash
-docker compose up -d postgres
+docker compose up -d db-init      # démarre postgres, puis amorce et migre la base
 uv run uvicorn --factory race_telemetry_agent.main:create_app --reload
 ```
 

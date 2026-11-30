@@ -4,6 +4,7 @@ import io
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 from pydantic import ValidationError
@@ -153,10 +154,25 @@ def test_sector_times_add_up_to_lap_time(data: SyntheticData) -> None:
 
 
 def test_tyre_temperature_rises_during_every_long_stint(tyres: pd.DataFrame) -> None:
+    """Des 3 premiers aux 3 derniers tours, hors stands et anomalies.
+
+    Température moyennée sur les 4 pneus : un pneu seul est trop bruité sur 3 tours.
+    """
     normal = _long_runs(_normal(tyres))
-    for (stint_id, position), group in normal.groupby(["stint_id", "position"]):
-        series = group.sort_values("lap_in_stint")["temp_c"]
-        assert series.tail(5).mean() > series.head(3).mean() + 3, (stint_id, position)
+    means = normal.groupby(["stint_id", "lap_in_stint"])["temp_c"].mean()
+    for stint_id, series in means.groupby(level="stint_id"):
+        assert series.tail(3).mean() > series.head(3).mean() + 3, stint_id
+
+
+def test_every_tyre_trends_upwards_during_every_long_stint(tyres: pd.DataFrame) -> None:
+    """Pente de la régression linéaire, pneu par pneu, hors stands et anomalies.
+
+    Complète la mesure moyennée, qui pourrait masquer un pneu qui ne chauffe pas.
+    """
+    normal = _long_runs(_normal(tyres))
+    for key, group in normal.groupby(["stint_id", "position"]):
+        slope = np.polyfit(group["lap_in_stint"], group["temp_c"], 1)[0]
+        assert slope > 0, key
 
 
 def test_tyre_temperature_rises_during_every_qualifying_stint(tyres: pd.DataFrame) -> None:

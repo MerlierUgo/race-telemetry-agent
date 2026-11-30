@@ -6,7 +6,7 @@ Conteneurisé (PostgreSQL, FastAPI, React), LLM configurable (Mistral, Ollama ou
 pensé pour être déployé plus tard sur Azure.
 
 > **État** : V0, étape 2 en cours — rôles PostgreSQL, schéma `telemetry` et migrations Alembic
-> (bloc A). Données synthétiques et ingestion à venir.
+> (bloc A), générateur de données synthétiques (bloc B). `DataSource` et ingestion à venir.
 
 ## Prérequis
 
@@ -187,6 +187,16 @@ docs/       journal/ · adr/ · metrics/ · report/
 ```
 
 ## Données
+
+Le développement utilise des données synthétiques, générées à graine fixe à partir de
+[`data/synthetic/config.yaml`](data/synthetic/config.yaml) :
+
+```bash
+uv run python -m race_telemetry_agent.synthetic generate     # CSV dans data/synthetic/generated/
+uv run python -m race_telemetry_agent.synthetic fingerprint  # les données ont-elles changé ?
+# Accepter volontairement un changement (empreinte, CSV et anomalies.csv) :
+uv run python -m race_telemetry_agent.synthetic fingerprint --update
+```
 
 Les vraies données ne sont **jamais** commitées : `data/real/` est exclu par `.gitignore`
 et un hook pre-commit refuse tout fichier qui s'y trouverait, même ajouté avec `git add -f`.

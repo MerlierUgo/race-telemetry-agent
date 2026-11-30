@@ -3,10 +3,17 @@ name = "race-telemetry-agent-workspace"
 version = "0.1.0"
 description = "Racine du workspace uv : outillage qualité, scripts et rapport de suivi."
 requires-python = ">=3.13"
-dependencies = ["race-telemetry-agent"]
+dependencies = [
+    "plotly>=7.2.0",
+    "race-telemetry-agent",
+]
 
 [tool.uv]
 package = false
+# python-dateutil (tiré par pandas) est maintenu en 2.x : la majeure 4.0.0, publiée le
+# 2026-11-01, était trop récente à l'ajout de pandas (étape 2, bloc B). pandas 3.1 accepte
+# la 2.9. Contrainte à réexaminer (voir les limites connues du journal de l'étape 2).
+constraint-dependencies = ["python-dateutil<3"]
 
 [tool.uv.workspace]
 members = ["backend"]
@@ -72,9 +79,11 @@ dev = [
     "jinja2>=3.1.6",
     "markdown-it-py>=4.3.0",
     "mypy>=2.4.1",
+    "pandas-stubs>=3.1.0.261029",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
     "testcontainers[postgres]>=4.15.0",
+    "types-pyyaml>=6.0.12.20261122",
 ]

@@ -21,8 +21,9 @@ Exemples de questions (à compléter avec les vraies colonnes du jeu de données
 ## Règles non négociables
 - **Données** : les vraies données ne sont JAMAIS commitées : elles vivent dans `data/real/`,
   bloqué par `.gitignore` et par le hook pre-commit `forbid-real-data` (convention : `data/README.md`).
-  Le développement se fait sur un jeu de données synthétique de même schéma, dont le générateur
-  vit dans `data/synthetic/` (sa sortie, `data/synthetic/generated/`, n'est pas commitée).
+  Le développement se fait sur un jeu de données synthétique de même schéma : générateur dans le
+  package backend (`race_telemetry_agent.synthetic`), paramètres et empreinte de référence dans
+  `data/synthetic/` (la sortie, `data/synthetic/generated/`, n'est pas commitée).
   L'accès aux données passe par une interface `DataSource` interchangeable (synthétique / réel / FastF1),
   utilisée UNIQUEMENT pour l'ingestion vers Postgres. Les outils de l'agent n'utilisent jamais
   `DataSource` : ils interrogent Postgres via le rôle `telemetry_reader`.

@@ -25,7 +25,8 @@ race-telemetry-agent = { workspace = true }
 [tool.ruff]
 line-length = 100
 target-version = "py313"
-extend-exclude = ["frontend"]
+# data/ : les outils de qualité ne doivent jamais parcourir les données (réelles comprises).
+extend-exclude = ["frontend", "data"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "N", "PTH"]
@@ -40,7 +41,8 @@ strict = true
 plugins = ["pydantic.mypy"]
 mypy_path = ["backend/src", "scripts"]
 files = ["backend/src", "backend/tests", "scripts"]
-exclude = ["^frontend/"]
+# data/ : jamais parcouru, même avec `mypy .`.
+exclude = ["^frontend/", "^data/"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]

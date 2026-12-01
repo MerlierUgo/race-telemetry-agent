@@ -8,8 +8,6 @@
 - `python-dateutil` (tiré par pandas) est maintenu sous la 3 par une contrainte uv dans le
   `pyproject.toml` racine, la majeure 4.0.0 (2026-11-01) étant jugée trop récente. **À
   réexaminer** : lever la contrainte, relancer les tests et vérifier l'empreinte des données.
-- Données synthétiques : les anomalies ne concernent que les essais et la course.
-
-## Notes pour la suite
-
-- V2 : une vue dénormalisée `v_lap_detail` aidera le text-to-SQL (non créée en V0).
+- Stockage à 10 Hz (un échantillon source sur 10) : les pics de slip angle et de slip ratio plus
+  courts que 0,1 s sont perdus. Piste V1 : une fréquence plus élevée pour ces canaux si le besoin
+  apparaît.

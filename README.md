@@ -1,12 +1,15 @@
 # Race Telemetry Agent
 
-Assistant conversationnel qui répond en langage naturel, chiffres et graphiques à l'appui,
-aux questions d'ingénieurs sur des données de télémétrie pneumatique de course.
+Assistant BI conversationnel pour des ingénieurs pneumatiques et de performance : il répond en
+langage naturel, chiffres vérifiés et graphiques à l'appui, à des questions sur la télémétrie de
+course. Le LLM ne génère ni code ni SQL : il décrit la demande dans un manifeste structuré,
+exécuté de façon déterministe.
 Conteneurisé (PostgreSQL, FastAPI, React), LLM configurable (Mistral, Ollama ou Azure OpenAI),
 pensé pour être déployé plus tard sur Azure.
 
-> **État** : V0, étape 2 en cours — rôles PostgreSQL, schéma `telemetry` et migrations Alembic
-> (bloc A), générateur de données synthétiques (bloc B). `DataSource` et ingestion à venir.
+> **État** : V0, étape 2 en cours — rôles PostgreSQL et migrations en place. Le modèle de données
+> est en cours de refonte (runs échantillonnés à 10 Hz) ; générateur, `DataSource` et ingestion
+> suivront. L'agent n'est pas encore implémenté.
 
 ## Prérequis
 
@@ -28,8 +31,8 @@ obligatoires (voir [`.env.example`](.env.example)).
 | `azure_openai` | Cible de déploiement | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_API_VERSION` | ✅ |
 
 > ⚠️ Avec le plan gratuit Mistral, les données envoyées peuvent servir à l'entraînement :
-> **données synthétiques uniquement**. `RealDataSource` refuse de démarrer si `LLM_PROVIDER`
-> n'est ni `ollama` ni `azure_openai`.
+> **données synthétiques uniquement**. Les données réelles (ingestion à venir) ne seront
+> acceptées qu'avec `ollama` ou `azure_openai`.
 
 Les clés API ne vivent que dans `.env` (jamais commité) ; elles ne sont ni loggées ni renvoyées
 par l'API. Une variable obligatoire manquante fait échouer le démarrage du backend avec un
@@ -83,7 +86,7 @@ PostgreSQL 16, trois rôles applicatifs aux droits séparés (détails : [ADR 00
 |---|---|---|
 | superutilisateur (`POSTGRES_USER`) | tout | `db-init` uniquement (amorçage) |
 | `telemetry_owner` | propriétaire du schéma `telemetry` | migrations Alembic, ingestion |
-| `telemetry_reader` | `SELECT` sur `telemetry`, rien d'autre | backend, outils de l'agent |
+| `telemetry_reader` | `SELECT` sur `telemetry`, rien d'autre | backend, requêtes de l'agent |
 | `agent_state_writer` | propriétaire du schéma `agent_state` | checkpointer LangGraph (étape 3) |
 
 À chaque `docker compose up`, `db-init` (idempotent) :
@@ -133,9 +136,9 @@ uv sync
 
 # Qualité
 uv run pytest --cov             # tests + couverture (intégration comprise si Docker tourne)
-uv run ruff check .             # lint
-uv run ruff format .            # formatage
-uv run mypy                     # typage strict
+uv run ruff check backend scripts    # lint
+uv run ruff format backend scripts   # formatage
+uv run mypy                          # typage strict (dossiers définis dans pyproject.toml)
 uv run pre-commit install       # active les hooks git (une fois)
 uv run pre-commit run --all-files
 
@@ -194,7 +197,7 @@ Le développement utilise des données synthétiques, générées à graine fixe
 ```bash
 uv run python -m race_telemetry_agent.synthetic generate     # CSV dans data/synthetic/generated/
 uv run python -m race_telemetry_agent.synthetic fingerprint  # les données ont-elles changé ?
-# Accepter volontairement un changement (empreinte, CSV et anomalies.csv) :
+# Accepter volontairement un changement (empreinte et fichiers générés) :
 uv run python -m race_telemetry_agent.synthetic fingerprint --update
 ```
 

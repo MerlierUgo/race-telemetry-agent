@@ -24,6 +24,8 @@ L'ancien modèle ne stockait que des agrégats par tour, organisés en sessions 
 - `dataset_info` : une seule ligne, nature des données (`synthetic` ou `real`).
 
 **Choix notables :**
+- `lap_id = run_id × 1000 + numéro de tour` (`pipeline.prepare.lap_id_for`) : identifiant
+  déterministe, qui suppose moins de 1000 tours par run (le pipeline rejette un run au-delà).
 - L'**instant** est un entier `sample_index` par tour, jamais un temps flottant en clé.
 - `tyre_sample` référence `sample` : tracer une température en fonction de la distance joint les
   deux tables, l'alignement doit être garanti.

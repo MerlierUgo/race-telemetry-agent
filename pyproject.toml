@@ -39,7 +39,7 @@ known-first-party = ["race_telemetry_agent"]
 python_version = "3.13"
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = ["backend/src", "scripts"]
+mypy_path = ["backend/src", "scripts", "backend/tests"]
 files = ["backend/src", "backend/tests", "scripts"]
 # data/ : jamais parcouru, même avec `mypy .`.
 exclude = ["^frontend/", "^data/"]
@@ -59,7 +59,7 @@ warn_required_dynamic_aliases = true
 [tool.pytest.ini_options]
 testpaths = ["backend/tests", "scripts/tests"]
 addopts = "-ra --strict-markers --import-mode=importlib"
-pythonpath = ["scripts"]
+pythonpath = ["scripts", "backend/tests"]
 markers = [
     "integration: tests sur un vrai PostgreSQL jetable (testcontainers) ; lancés depuis l'hôte, sautés si Docker est absent",
 ]

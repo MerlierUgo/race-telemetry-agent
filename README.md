@@ -7,9 +7,9 @@ exécuté de façon déterministe.
 Conteneurisé (PostgreSQL, FastAPI, React), LLM configurable (Mistral, Ollama ou Azure OpenAI),
 pensé pour être déployé plus tard sur Azure.
 
-> **État** : V0, étape 2 en cours — rôles PostgreSQL et migrations en place. Le modèle de données
-> est en cours de refonte (runs échantillonnés à 10 Hz) ; générateur, `DataSource` et ingestion
-> suivront. L'agent n'est pas encore implémenté.
+> **État** : V0, étape 2 en cours — rôles PostgreSQL, migrations et schéma du modèle par run
+> (échantillons à 10 Hz) en place. Pipeline de données, générateur, `DataSource` et ingestion
+> à venir. L'agent n'est pas encore implémenté.
 
 ## Prérequis
 
@@ -80,7 +80,8 @@ toute modification est rechargée à chaud.
 
 ## Base de données
 
-PostgreSQL 16, trois rôles applicatifs aux droits séparés (détails : [ADR 0003](docs/adr/0003-roles-et-schemas-postgres.md)) :
+PostgreSQL 16, trois rôles applicatifs aux droits séparés (détails : [ADR 0003](docs/adr/0003-roles-et-schemas-postgres.md) ;
+modèle de données : [ADR 0004](docs/adr/0004-modele-de-donnees-par-run.md)) :
 
 | Rôle | Droits | Utilisé par |
 |---|---|---|
@@ -111,12 +112,17 @@ docker compose run --rm db-init python -m race_telemetry_agent.db.migrate histor
 uv run python -m race_telemetry_agent.db.migrate upgrade head
 
 # Nouvelle révision, après modification de db/schema.py : fichier
-# backend/src/race_telemetry_agent/db/migrations/versions/0002_<message>.py, à relire
-uv run python -m race_telemetry_agent.db.migrate revision -m "ajout colonne" --rev-id 0002 --autogenerate
-uv run python -m race_telemetry_agent.db.migrate revision -m "migration manuelle" --rev-id 0003
+# backend/src/race_telemetry_agent/db/migrations/versions/0003_<message>.py, à relire
+uv run python -m race_telemetry_agent.db.migrate revision -m "ajout colonne" --rev-id 0003 --autogenerate
+uv run python -m race_telemetry_agent.db.migrate revision -m "migration manuelle" --rev-id 0004
 ```
 
 `downgrade base` supprime les tables et les droits du lecteur, mais jamais les rôles ni les schémas.
+
+> **Volume créé avant le modèle par run** (migration `0001`) : `db-init` échoue avec
+> « Can't locate revision identified by '0001' ». Recréer la base de développement :
+> `docker compose down -v` (efface tous les volumes, modèles Ollama compris), puis
+> `docker compose up -d --build`. Voir l'[ADR 0004](docs/adr/0004-modele-de-donnees-par-run.md).
 L'amorçage seul : `python -m race_telemetry_agent.db.bootstrap`.
 
 **Tests d'intégration** : ils démarrent leur propre PostgreSQL jetable (testcontainers) et
@@ -183,7 +189,7 @@ le polling est donc activé par défaut (`WATCHFILES_FORCE_POLLING=true` pour le
 ```
 backend/    API FastAPI (package race_telemetry_agent) et tests
 frontend/   React + Vite + TypeScript
-data/       real/ (vraies données, jamais commitées) · synthetic/ (générateur) — voir data/README.md
+data/       real/ (vraies données, jamais commitées) · synthetic/ (données générées) — voir data/README.md
 eval/       questions d'évaluation de l'agent
 scripts/    outillage (génération du rapport de suivi)
 docs/       journal/ · adr/ · metrics/ · report/
@@ -191,15 +197,8 @@ docs/       journal/ · adr/ · metrics/ · report/
 
 ## Données
 
-Le développement utilise des données synthétiques, générées à graine fixe à partir de
-[`data/synthetic/config.yaml`](data/synthetic/config.yaml) :
-
-```bash
-uv run python -m race_telemetry_agent.synthetic generate     # CSV dans data/synthetic/generated/
-uv run python -m race_telemetry_agent.synthetic fingerprint  # les données ont-elles changé ?
-# Accepter volontairement un changement (empreinte et fichiers générés) :
-uv run python -m race_telemetry_agent.synthetic fingerprint --update
-```
+Le développement utilisera des données synthétiques, générées à graine fixe. Le générateur du
+modèle par run n'est pas encore écrit : le précédent a été retiré avec l'ancien schéma.
 
 Les vraies données ne sont **jamais** commitées : `data/real/` est exclu par `.gitignore`
 et un hook pre-commit refuse tout fichier qui s'y trouverait, même ajouté avec `git add -f`.

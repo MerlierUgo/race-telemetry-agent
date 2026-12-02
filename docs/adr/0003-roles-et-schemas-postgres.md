@@ -42,6 +42,11 @@ NOBYPASSRLS`). `CREATE` est retiré à tous sur le schéma `public`.
   TO telemetry_reader`. `downgrade base` supprime les tables et ces droits, jamais les rôles ni
   les schémas.
 
+> **Remplacé en partie par l'[ADR 0004](0004-modele-de-donnees-par-run.md)** : les deux
+> paragraphes suivants citent l'ancien modèle (`session`, `stint`) et la migration 0001,
+> retirés. `db/schema.py` reste la définition unique des tables ; les rôles et les droits
+> décrits ici restent en vigueur.
+
 **Une seule définition des tables** : `db/schema.py` (SQLAlchemy Core, conventions de nommage
 des contraintes) est la source de vérité, réutilisée par les outils de l'agent à l'étape 3.
 La migration 0001 reste explicite (une migration est figée), et le test

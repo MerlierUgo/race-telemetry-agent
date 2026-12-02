@@ -24,15 +24,19 @@ def _bootstrap_env(monkeypatch: pytest.MonkeyPatch) -> None:
 # --- Schéma --------------------------------------------------------------------------
 
 
-def test_schema_declares_the_seven_tables() -> None:
+def test_schema_declares_the_expected_tables() -> None:
     assert set(TABLE_NAMES) == {
-        "circuit",
+        "team",
+        "driver",
         "car",
-        "session",
-        "stint",
+        "circuit",
+        "run",
         "lap",
+        "sample",
+        "tyre_sample",
         "lap_sector",
         "tyre_lap",
+        "dataset_info",
     }
 
 
@@ -114,13 +118,13 @@ def test_make_config_keeps_url_out_of_ini_options() -> None:
     ("argv", "expected"),
     [
         (["upgrade"], ("upgrade", ("head",), {})),
-        (["upgrade", "0001"], ("upgrade", ("0001",), {})),
+        (["upgrade", "0002"], ("upgrade", ("0002",), {})),
         (["downgrade", "base"], ("downgrade", ("base",), {})),
         (["current"], ("current", (), {})),
         (["history"], ("history", (), {})),
         (
-            ["revision", "-m", "ajout", "--autogenerate", "--rev-id", "0002"],
-            ("revision", (), {"message": "ajout", "autogenerate": True, "rev_id": "0002"}),
+            ["revision", "-m", "ajout", "--autogenerate", "--rev-id", "0003"],
+            ("revision", (), {"message": "ajout", "autogenerate": True, "rev_id": "0003"}),
         ),
     ],
 )
@@ -141,7 +145,7 @@ def test_migrate_dispatches_to_alembic(
 
 
 def test_migrate_revision_creates_numbered_file(tmp_path: Path) -> None:
-    """Création d'une révision sans base : fichier `0002_<slug>.py` chaîné à 0001."""
+    """Création d'une révision sans base : fichier `0003_<slug>.py` chaîné à 0002."""
     import shutil
 
     scripts = tmp_path / "migrations"
@@ -150,11 +154,11 @@ def test_migrate_revision_creates_numbered_file(tmp_path: Path) -> None:
     config.set_main_option("script_location", str(scripts))
     config.set_main_option("file_template", "%%(rev)s_%%(slug)s")
 
-    assert migrate.run(["revision", "-m", "ajout colonne", "--rev-id", "0002"], config) == 0
+    assert migrate.run(["revision", "-m", "ajout colonne", "--rev-id", "0003"], config) == 0
 
-    content = (scripts / "versions" / "0002_ajout_colonne.py").read_text(encoding="utf-8")
-    assert "revision: str = '0002'" in content
-    assert "down_revision: str | None = '0001'" in content
+    content = (scripts / "versions" / "0003_ajout_colonne.py").read_text(encoding="utf-8")
+    assert "revision: str = '0003'" in content
+    assert "down_revision: str | None = '0002'" in content
 
 
 def test_migrate_main_reports_missing_url(capsys: pytest.CaptureFixture[str]) -> None:

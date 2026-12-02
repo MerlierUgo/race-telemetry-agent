@@ -7,6 +7,7 @@ import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
+from alembic.util import CommandError
 from sqlalchemy import create_engine
 
 from race_telemetry_agent.db import migrate
@@ -86,6 +87,20 @@ def test_downgrade_base_keeps_roles_and_schemas_then_upgrade_restores(
         assert conn.execute("SELECT count(*) FROM telemetry.lap").fetchone() == (0,)
 
 
+def test_database_left_on_the_old_base_revision_fails_loudly(postgres: Postgres) -> None:
+    """Une base restée en 0001 (ancien modèle) ne doit pas sembler à jour."""
+    config = migrate.make_config(postgres.url(TELEMETRY_OWNER))
+    set_version = "UPDATE telemetry.alembic_version SET version_num = %s"
+    with postgres.connect_superuser() as conn:
+        conn.execute(set_version, ("0001",))
+    try:
+        with pytest.raises(CommandError, match="0001"):
+            command.upgrade(config, "head")
+    finally:
+        with postgres.connect_superuser() as conn:
+            conn.execute(set_version, ("0002",))
+
+
 def test_autogenerate_detects_no_drift(postgres: Postgres, tmp_path: Path) -> None:
     """`revision --autogenerate` sur une base à jour produit une révision vide."""
     scripts = tmp_path / "migrations"
@@ -99,5 +114,5 @@ def test_autogenerate_detects_no_drift(postgres: Postgres, tmp_path: Path) -> No
     )
 
     generated = (scripts / "versions" / "0099_aucun_écart.py").read_text(encoding="utf-8")
-    assert "down_revision: str | None = '0001'" in generated
+    assert "down_revision: str | None = '0002'" in generated
     assert "op." not in generated, "aucune opération attendue : la base correspond au schéma"

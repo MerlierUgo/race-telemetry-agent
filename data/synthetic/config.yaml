@@ -1,0 +1,157 @@
+# Paramètres du générateur de données synthétiques (étape 2, bloc I).
+# Tout est inventé : noms de pilotes, d'écuries, de voitures et de circuits compris.
+# Changer une valeur change l'empreinte (fingerprint.txt) : voir data/README.md.
+seed: 20261201
+source_rate_hz: 100
+
+physics:
+  gravity_mps2: 9.81
+  top_speed_kph: 305
+  accel_mps2: 9.0
+  brake_mps2: 22.0
+  lat_g_max: 2.6
+  pit_speed_kph: 80
+  out_in_lap_scale: 0.9
+  incident_corner_scale: 0.45
+  ds_m: 1.0
+  smoothing_m: 25
+
+thermal:
+  base_offset_c: 32
+  cold_start_offset_c: 14
+  load_lat_coeff: 0.25
+  load_long_coeff: 0.15
+  wear_heat_factor: 8
+  reference_cold_pressure_jitter_bar: 0.02
+
+tyre:
+  slip_angle_front_deg_per_g: 3.8
+  slip_angle_rear_deg_per_g: 3.0
+  slip_ratio_front_per_g: 0.02
+  slip_ratio_rear_per_g: 0.05
+
+noise:
+  lap_pace_sigma: 0.004
+  speed_kph: 0.06
+  temp_c: 0.12
+  pressure_bar: 0.004
+  slip_angle_deg: 0.06
+  slip_ratio: 0.002
+  missing_rate: 0.01
+
+pipeline:
+  target_rate_hz: 10
+  time_tolerance_s: 0.005
+  slip_ratio_min_speed_kph: 10
+
+runs:
+  per_pair: 2
+  extra: 10
+  laps_min: 3
+  laps_max: 10
+  track_temp_c: {min: 22, max: 42}
+  air_below_track_c: {min: 8, max: 14}
+  first_date: 2025-03-01
+  runs_per_day: 4
+  incident_probability: 0.12
+
+circuits:
+  - circuit_id: 1
+    name: Circuit des Pins
+    direction: clockwise
+    sector_fractions: [0.33, 0.66]
+    segments:
+      - {kind: straight, length_m: 900, radius_m: null, side: null}
+      - {kind: corner, length_m: 190, radius_m: 120, side: right}
+      - {kind: straight, length_m: 350, radius_m: null, side: null}
+      - {kind: corner, length_m: 90, radius_m: 40, side: right}
+      - {kind: straight, length_m: 250, radius_m: null, side: null}
+      - {kind: corner, length_m: 120, radius_m: 70, side: left}
+      - {kind: corner, length_m: 140, radius_m: 90, side: right}
+      - {kind: straight, length_m: 500, radius_m: null, side: null}
+      - {kind: corner, length_m: 70, radius_m: 25, side: left}
+      - {kind: straight, length_m: 400, radius_m: null, side: null}
+      - {kind: corner, length_m: 230, radius_m: 150, side: right}
+      - {kind: straight, length_m: 300, radius_m: null, side: null}
+      - {kind: corner, length_m: 100, radius_m: 55, side: right}
+      - {kind: straight, length_m: 200, radius_m: null, side: null}
+  - circuit_id: 2
+    name: Circuit du Lac
+    direction: counterclockwise
+    sector_fractions: [0.30, 0.68]
+    segments:
+      - {kind: straight, length_m: 1200, radius_m: null, side: null}
+      - {kind: corner, length_m: 300, radius_m: 200, side: left}
+      - {kind: straight, length_m: 400, radius_m: null, side: null}
+      - {kind: corner, length_m: 110, radius_m: 60, side: left}
+      - {kind: corner, length_m: 130, radius_m: 80, side: right}
+      - {kind: straight, length_m: 700, radius_m: null, side: null}
+      - {kind: corner, length_m: 80, radius_m: 30, side: left}
+      - {kind: straight, length_m: 350, radius_m: null, side: null}
+      - {kind: corner, length_m: 170, radius_m: 110, side: left}
+      - {kind: straight, length_m: 600, radius_m: null, side: null}
+      - {kind: corner, length_m: 95, radius_m: 45, side: left}
+      - {kind: straight, length_m: 250, radius_m: null, side: null}
+  - circuit_id: 3
+    name: Circuit de la Vallée
+    direction: clockwise
+    sector_fractions: [0.35, 0.64]
+    segments:
+      - {kind: straight, length_m: 600, radius_m: null, side: null}
+      - {kind: corner, length_m: 100, radius_m: 50, side: right}
+      - {kind: corner, length_m: 100, radius_m: 50, side: left}
+      - {kind: straight, length_m: 300, radius_m: null, side: null}
+      - {kind: corner, length_m: 85, radius_m: 35, side: right}
+      - {kind: straight, length_m: 250, radius_m: null, side: null}
+      - {kind: corner, length_m: 150, radius_m: 90, side: right}
+      - {kind: straight, length_m: 450, radius_m: null, side: null}
+      - {kind: corner, length_m: 75, radius_m: 28, side: left}
+      - {kind: straight, length_m: 200, radius_m: null, side: null}
+      - {kind: corner, length_m: 110, radius_m: 60, side: right}
+      - {kind: straight, length_m: 300, radius_m: null, side: null}
+      - {kind: corner, length_m: 160, radius_m: 100, side: right}
+      - {kind: straight, length_m: 300, radius_m: null, side: null}
+
+teams:
+  - {team_id: 1, name: Écurie Aurore}
+  - {team_id: 2, name: Écurie Borée}
+  - {team_id: 3, name: Écurie Cyclone}
+
+cars:
+  - {car_id: 1, team_id: 1, label: Voiture Aurore 1, performance: 1.000}
+  - {car_id: 2, team_id: 1, label: Voiture Aurore 2, performance: 0.997}
+  - {car_id: 3, team_id: 2, label: Voiture Borée 1, performance: 0.992}
+  - {car_id: 4, team_id: 2, label: Voiture Borée 2, performance: 0.990}
+  - {car_id: 5, team_id: 3, label: Voiture Cyclone 1, performance: 0.985}
+  - {car_id: 6, team_id: 3, label: Voiture Cyclone 2, performance: 0.982}
+
+drivers:
+  - {driver_id: 1, alias: Pilote Alder, car_id: 1, skill: 1.000}
+  - {driver_id: 2, alias: Pilote Bram, car_id: 2, skill: 0.994}
+  - {driver_id: 3, alias: Pilote Corvin, car_id: 3, skill: 0.990}
+  - {driver_id: 4, alias: Pilote Dalia, car_id: 4, skill: 0.996}
+  - {driver_id: 5, alias: Pilote Edrik, car_id: 5, skill: 0.988}
+  - {driver_id: 6, alias: Pilote Fenna, car_id: 6, skill: 0.992}
+
+tyre_types:
+  - name: Souple Alpha
+    grip: 1.020
+    heat_gain_c: 75
+    tau_s: 18
+    wear_per_lap: 0.006
+    cold_pressure_front_bar: 1.75
+    cold_pressure_rear_bar: 1.65
+  - name: Medium Bêta
+    grip: 1.000
+    heat_gain_c: 65
+    tau_s: 22
+    wear_per_lap: 0.0035
+    cold_pressure_front_bar: 1.78
+    cold_pressure_rear_bar: 1.68
+  - name: Dur Gamma
+    grip: 0.980
+    heat_gain_c: 55
+    tau_s: 28
+    wear_per_lap: 0.0018
+    cold_pressure_front_bar: 1.82
+    cold_pressure_rear_bar: 1.72

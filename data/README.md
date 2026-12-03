@@ -30,10 +30,11 @@ data/
 
 - Jeu de données de développement, généré par script avec le même schéma que les données réelles,
   et des noms de pilotes, d'écuries et de circuits inventés.
-- **Générateur en cours de réécriture** (étape 2) pour le modèle par run : l'ancien, ses
-  paramètres et son empreinte ont été retirés avec l'ancien schéma (ils restent dans
-  l'historique git). Il reviendra avec ses paramètres (`synthetic/config.yaml`), son empreinte
-  de référence (`synthetic/fingerprint.txt`) et sa sortie `synthetic/generated/`, ignorée par git.
+- `synthetic/config.yaml` : tous les paramètres (graine, circuits en segments, pilotes, voitures,
+  types de pneus, bruit). `synthetic/fingerprint.txt` : empreinte SHA-256 des lignes canoniques,
+  identique sous Windows et sous Linux ; elle change si une donnée ou un paramètre change.
+- `synthetic/generated/` (ignoré par git) : figures de contrôle, `scripts/synthetic_figures.py`.
+- Générateur : `race_telemetry_agent.synthetic` ; commande `python -m race_telemetry_agent.synthetic`.
 
 L'application n'accède jamais à ces fichiers directement : elle passe par l'interface
 `DataSource` (synthétique / réel / FastF1), qui ingère les données dans PostgreSQL.

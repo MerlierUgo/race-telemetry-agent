@@ -112,9 +112,9 @@ docker compose run --rm db-init python -m race_telemetry_agent.db.migrate histor
 uv run python -m race_telemetry_agent.db.migrate upgrade head
 
 # Nouvelle révision, après modification de db/schema.py : fichier
-# backend/src/race_telemetry_agent/db/migrations/versions/0003_<message>.py, à relire
-uv run python -m race_telemetry_agent.db.migrate revision -m "ajout colonne" --rev-id 0003 --autogenerate
-uv run python -m race_telemetry_agent.db.migrate revision -m "migration manuelle" --rev-id 0004
+# backend/src/race_telemetry_agent/db/migrations/versions/0004_<message>.py, à relire
+uv run python -m race_telemetry_agent.db.migrate revision -m "ajout colonne" --rev-id 0004 --autogenerate
+uv run python -m race_telemetry_agent.db.migrate revision -m "migration manuelle" --rev-id 0005
 ```
 
 `downgrade base` supprime les tables et les droits du lecteur, mais jamais les rôles ni les schémas.
@@ -197,8 +197,15 @@ docs/       journal/ · adr/ · metrics/ · report/
 
 ## Données
 
-Le développement utilisera des données synthétiques, générées à graine fixe. Le générateur du
-modèle par run n'est pas encore écrit : le précédent a été retiré avec l'ancien schéma.
+Le développement utilise des données synthétiques, générées à graine fixe (46 runs, 310 tours,
+3 circuits, 6 pilotes, 3 types de pneus, noms inventés). Elles passent par la même chaîne que les
+vraies données (`prepare_run`). Vérifier ou mettre à jour l'empreinte de référence :
+
+```bash
+uv run python -m race_telemetry_agent.synthetic            # vérifie l'empreinte
+uv run python -m race_telemetry_agent.synthetic --update   # l'accepte (à consigner au journal)
+uv run python scripts/synthetic_figures.py                 # figures de contrôle (HTML)
+```
 
 Les vraies données ne sont **jamais** commitées : `data/real/` est exclu par `.gitignore`
 et un hook pre-commit refuse tout fichier qui s'y trouverait, même ajouté avec `git add -f`.

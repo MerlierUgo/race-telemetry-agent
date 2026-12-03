@@ -40,3 +40,18 @@
   (`PipelineConfig.slip_ratio_min_speed_kph`, 10 km/h pour le jeu synthétique) : il n'a pas de
   sens physique près de l'arrêt. La règle s'applique AVANT le contrôle des bornes, pour qu'une
   valeur aberrante à l'arrêt ne rejette pas le run.
+
+## Bloc I — générateur synthétique
+
+- Simple d'abord : profil de vitesse le long de la distance (limites en virage, passes
+  d'accélération et de freinage vectorisées par `minimum.accumulate`), converti en temps à
+  100 Hz ; pneus : température qui suit la sollicitation avec un retard et persiste d'un tour à
+  l'autre, pression par la loi des gaz, glissements proportionnels aux accélérations.
+- Les runs passent par `prepare_run`, comme les données réelles.
+- Empreinte identique sous Windows et sous Linux (conteneur `uv`, Python 3.13).
+- Limites : accélération et freinage constants (pas de traînée), pas de dérive d'adhérence
+  au-delà de l'usure linéaire ; les incidents ne sont qu'un virage pris plus lentement. Vitesse
+  et température sont continues d'un tour à l'autre (chaque tour part de la vitesse d'arrivée
+  du précédent).
+- Le chronomètre arrondit le temps au tour à 10 ms : la distance du dernier échantillon peut
+  manquer jusqu'à 0,5 m de la longueur du circuit.

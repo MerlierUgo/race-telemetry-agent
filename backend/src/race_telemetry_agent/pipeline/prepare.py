@@ -23,7 +23,8 @@ from dataclasses import dataclass
 import numpy as np
 import numpy.typing as npt
 
-from race_telemetry_agent.db.schema import LAP_STATUSES, TYRE_POSITIONS
+from race_telemetry_agent.db.bounds import BOUNDS
+from race_telemetry_agent.db.schema import DIRECTIONS, LAP_STATUSES, TYRE_POSITIONS
 from race_telemetry_agent.pipeline.model import (
     CAR_CHANNELS,
     REQUIRED_COLUMNS,
@@ -76,6 +77,16 @@ class PipelineConfig:
             raise ValueError("time_tolerance_s doit être positif")
 
 
+def _check_bounds(where: str, table: str, column: str, values: FloatArray) -> None:
+    """Rejette toute valeur présente hors des bornes de la base (`NaN` = absente, ignorée).
+
+    Le message ne cite que le lieu et le nom canonique `table.colonne`, jamais une valeur.
+    """
+    present = values[~np.isnan(values)]
+    if not BOUNDS[table, column].contains(present).all():
+        raise PipelineError(f"{where} : {table}.{column} hors bornes")
+
+
 def lap_id_for(run_id: int, lap_number: int) -> int:
     return run_id * LAP_ID_STRIDE + lap_number
 
@@ -90,6 +101,7 @@ def prepare_run(raw: RawRun, config: PipelineConfig) -> CanonicalRun:
     columns = {c: frame[c].to_numpy(dtype=np.float64) for c in REQUIRED_COLUMNS}
     _check_car_channels(raw.run_id, columns)
 
+    _check_run_metadata(raw)
     bounds = _lap_bounds(columns["t_lap_s"])
     if not bounds:
         raise PipelineError(f"run {raw.run_id} : aucun échantillon")
@@ -118,6 +130,27 @@ def prepare_run(raw: RawRun, config: PipelineConfig) -> CanonicalRun:
         sample_rate_hz=config.target_rate_hz,
         laps=tuple(laps),
     )
+
+
+def _check_run_metadata(raw: RawRun) -> None:
+    where = f"run {raw.run_id}"
+    for column, value in (("track_temp_c", raw.track_temp_c), ("air_temp_c", raw.air_temp_c)):
+        _check_bounds(where, "run", column, np.array([value]))
+    circuit = raw.circuit
+    for table, column, text in (
+        ("team", "name", raw.car.team.name),
+        ("car", "label", raw.car.label),
+        ("driver", "alias", raw.driver.alias),
+        ("circuit", "name", circuit.name),
+        ("run", "tyre_type", raw.tyre_type),
+    ):
+        if not text.strip():
+            raise PipelineError(f"{where} : {table}.{column} vide")
+    if circuit.direction not in DIRECTIONS:
+        raise PipelineError(f"{where} : circuit.direction invalide")
+    _check_bounds(where, "circuit", "length_m", np.array([circuit.length_m]))
+    if not 0 < circuit.sector1_end_m < circuit.sector2_end_m < circuit.length_m:
+        raise PipelineError(f"{where} : circuit.sector1_end_m / sector2_end_m hors bornes")
 
 
 def _decimation_step(raw: RawRun, config: PipelineConfig) -> int:
@@ -203,19 +236,24 @@ def _prepare_lap(
     keep = _kept_indices(count, step)
     stored = {c: _rounded(lap[c][keep], c) for c in CAR_CHANNELS}
     speeds = stored["speed_kph"]
+    for channel in CAR_CHANNELS:
+        _check_bounds(where, "sample", channel, stored[channel])
     samples = tuple(
         SampleRow(i, float(t), float(t), float(d), float(v))  # t_run_s ajouté ensuite
         for i, (t, d, v) in enumerate(
             zip(stored["t_lap_s"], stored["distance_m"], speeds, strict=True)
         )
     )
-    tyre_samples, tyre_laps = _tyre_rows(lap, keep)
+    tyre_samples, tyre_laps = _tyre_rows(where, lap, keep)
+    avg_speed = min(math.fsum(speeds.tolist()) / len(speeds), float(speeds.max()))
+    _check_bounds(where, "lap", "lap_time_s", np.array([lap_time]))
+    _check_bounds(where, "lap", "avg_speed_kph", np.array([avg_speed]))
     return CanonicalLap(
         lap_id=lap_id_for(raw.run_id, number),
         lap_number=number,
         lap_status=_lap_status(raw, number, lap_count),
         lap_time_s=lap_time,
-        avg_speed_kph=min(math.fsum(speeds.tolist()) / len(speeds), float(speeds.max())),
+        avg_speed_kph=avg_speed,
         max_speed_kph=float(speeds.max()),
         samples=samples,
         tyre_samples=tyre_samples,
@@ -242,14 +280,15 @@ def _optional(values: FloatArray) -> list[float | None]:
 
 
 def _tyre_rows(
-    lap: dict[str, FloatArray], keep: npt.NDArray[np.intp]
+    where: str, lap: dict[str, FloatArray], keep: npt.NDArray[np.intp]
 ) -> tuple[tuple[TyreSampleRow, ...], tuple[TyreLapRow, ...]]:
     sample_rows: list[TyreSampleRow] = []
     lap_rows: list[TyreLapRow] = []
     for position in TYRE_POSITIONS:
-        series = {
-            m: _optional(_rounded(lap[tyre_column(m, position)][keep], m)) for m in TYRE_MEASURES
-        }
+        rounded = {m: _rounded(lap[tyre_column(m, position)][keep], m) for m in TYRE_MEASURES}
+        for measure, values in rounded.items():
+            _check_bounds(f"{where}, roue {position}", "tyre_sample", measure, values)
+        series = {m: _optional(values) for m, values in rounded.items()}
         for i in range(len(keep)):
             sample_rows.append(
                 TyreSampleRow(

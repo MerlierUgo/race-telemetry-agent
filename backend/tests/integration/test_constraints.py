@@ -5,8 +5,10 @@ Tout se passe dans une transaction annulée : la base de test reste vide.
 `test_every_check_constraint_has_a_violation` échoue si une contrainte n'a pas de cas.
 """
 
+import math
 from collections.abc import Iterator
 
+import numpy as np
 import psycopg
 import pytest
 from psycopg import errors
@@ -14,6 +16,7 @@ from sqlalchemy import CheckConstraint, Double, create_engine, text
 from sqlalchemy.engine import make_url
 
 from race_telemetry_agent.db.bootstrap import TELEMETRY_OWNER
+from race_telemetry_agent.db.bounds import COLUMN_BOUNDS, Bound, ColumnBound
 from race_telemetry_agent.db.schema import metadata
 
 from .conftest import Postgres
@@ -229,3 +232,33 @@ def test_keys_and_required_values_are_enforced(
 ) -> None:
     with pytest.raises(error), conn.transaction():
         conn.execute(statement)
+
+
+def _probes(bound: Bound) -> list[tuple[str, float]]:
+    values = [("NaN", math.nan), ("Infinity", math.inf), ("-Infinity", -math.inf)]
+    for limit in (bound.low, bound.high):
+        if limit is not None:
+            values += [(repr(limit + d), limit + d) for d in (-1e-6, 0.0, 1e-6)]
+    if bound.low is None and bound.high is None:
+        values.append(("0.0", 0.0))
+    return values
+
+
+@pytest.mark.parametrize("entry", COLUMN_BOUNDS, ids=lambda e: f"{e.table}.{e.column}")
+def test_pipeline_bounds_match_the_checks_of_the_migrated_database(
+    conn: Connection, entry: ColumnBound
+) -> None:
+    """Pour chaque borne partagée, le pipeline et la base migrée acceptent et refusent les
+    mêmes valeurs (`NaN`, infinis et valeurs aux limites compris)."""
+    name = f"ck_{entry.table}_{entry.constraint}"
+    for literal, value in _probes(entry.bound):
+        accepted = bool(entry.bound.contains(np.array([value]))[0])
+        try:
+            with conn.transaction():
+                _update(conn, entry.table, f"{entry.column} = '{literal}'")
+        except errors.CheckViolation as violation:
+            # Une autre contrainte (relation entre colonnes) peut refuser une valeur valide.
+            rejected_by_bound = violation.diag.constraint_name == name
+        else:
+            rejected_by_bound = False
+        assert rejected_by_bound is (not accepted), (entry.table, entry.column, literal)

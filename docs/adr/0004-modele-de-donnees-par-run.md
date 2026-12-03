@@ -71,6 +71,10 @@ développement est à recréer une fois (`docker compose down -v`).
   qui les modifie s'écrit à la main.
 - ⚠️ Dans une migration, un nom de contrainte complet se passe par `op.f()` : sinon Alembic le
   préfixe une seconde fois (`ck_lap_ck_lap_…`, défaut présent dans l'ancienne 0001).
+- ✅ Les bornes physiques sont définies une fois (`db/bounds.py`) : `schema.py` en tire les CHECK,
+  et le pipeline rejette toute valeur hors bornes AVANT l'insertion, avec une erreur qui ne
+  cite ni la valeur ni la ligne (un message PostgreSQL contient la ligne entière). Les CHECK
+  restent en base comme dernière barrière ; un test les compare aux bornes du pipeline.
 - ⚠️ pandas représente une valeur absente par `NaN`, que la base refuse : le pipeline et
   l'ingestion doivent la convertir en `NULL` avant `COPY` (les données réelles ont environ
   1 % de trous sur les canaux pneus).

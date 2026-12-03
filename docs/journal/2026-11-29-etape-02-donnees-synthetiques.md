@@ -25,5 +25,7 @@
   absent ; un temps de secteur nul rejette le run.
 - Les paramètres `PipelineConfig` n'ont pas de valeur par défaut : ils seront lus par
   l'ingestion (bloc D).
-- Non vérifié ici : les bornes physiques de la base (température, pression, angle) ne sont
-  contrôlées qu'à l'insertion (un `CHECK` fait échouer le `COPY`).
+- Les bornes physiques sont définies une fois (`db/bounds.py`), partagées par `schema.py` (CHECK)
+  et la validation du pipeline, qui rejette une valeur hors bornes avant toute insertion : une
+  violation de CHECK renverrait un message PostgreSQL contenant la ligne entière. Un test compare
+  pipeline et base migrée.

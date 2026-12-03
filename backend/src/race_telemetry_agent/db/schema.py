@@ -31,6 +31,8 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 
+from race_telemetry_agent.db.bounds import COLUMN_BOUNDS
+
 SCHEMA = "telemetry"
 
 # Noms de contraintes déterministes : identiques entre la migration et ce module, donc
@@ -60,12 +62,10 @@ def _not_blank(column: str) -> str:
     return f"btrim({column}) <> ''"
 
 
-def _finite_positive(column: str) -> str:
-    return f"{column} > 0 AND {column} < 'Infinity'"
-
-
-def _finite_non_negative(column: str) -> str:
-    return f"{column} >= 0 AND {column} < 'Infinity'"
+def _bounded(table: str, column: str) -> CheckConstraint:
+    """CHECK d'une colonne décimale, tiré de `db/bounds.py` (partagé avec le pipeline)."""
+    entry = next(b for b in COLUMN_BOUNDS if (b.table, b.column) == (table, column))
+    return CheckConstraint(entry.bound.check_sql(column), name=entry.constraint)
 
 
 def _ordered_stats(prefix: str, unit: str) -> str:
@@ -116,7 +116,7 @@ circuit = Table(
     Column("sector1_end_m", Double, nullable=False),
     Column("sector2_end_m", Double, nullable=False),
     CheckConstraint(_not_blank("name"), name="name_not_blank"),
-    CheckConstraint(_finite_positive("length_m"), name="length_valid"),
+    _bounded("circuit", "length_m"),
     CheckConstraint(_in("direction", DIRECTIONS), name="direction_valid"),
     CheckConstraint(
         "sector1_end_m > 0 AND sector2_end_m > sector1_end_m AND sector2_end_m < length_m",
@@ -140,8 +140,8 @@ run = Table(
     Column("track_temp_c", Double, nullable=False),
     Column("air_temp_c", Double, nullable=False),
     CheckConstraint(_not_blank("tyre_type"), name="tyre_type_not_blank"),
-    CheckConstraint("track_temp_c BETWEEN -40 AND 80", name="track_temp_range"),
-    CheckConstraint("air_temp_c BETWEEN -40 AND 80", name="air_temp_range"),
+    _bounded("run", "track_temp_c"),
+    _bounded("run", "air_temp_c"),
 )
 
 lap = Table(
@@ -159,8 +159,8 @@ lap = Table(
     UniqueConstraint("run_id", "lap_number"),
     CheckConstraint("lap_number >= 1", name="lap_number_positive"),
     CheckConstraint(_in("lap_status", LAP_STATUSES), name="lap_status_valid"),
-    CheckConstraint(_finite_positive("lap_time_s"), name="lap_time_valid"),
-    CheckConstraint(_finite_non_negative("avg_speed_kph"), name="avg_speed_valid"),
+    _bounded("lap", "lap_time_s"),
+    _bounded("lap", "avg_speed_kph"),
     CheckConstraint(
         "max_speed_kph >= avg_speed_kph AND max_speed_kph < 'Infinity'", name="speeds_consistent"
     ),
@@ -178,10 +178,10 @@ sample = Table(
     Column("distance_m", Double, nullable=False),
     Column("speed_kph", Double, nullable=False),
     CheckConstraint("sample_index >= 0", name="sample_index_valid"),
-    CheckConstraint(_finite_non_negative("t_lap_s"), name="t_lap_valid"),
+    _bounded("sample", "t_lap_s"),
     CheckConstraint("t_run_s >= t_lap_s AND t_run_s < 'Infinity'", name="t_run_valid"),
-    CheckConstraint(_finite_non_negative("distance_m"), name="distance_valid"),
-    CheckConstraint(_finite_non_negative("speed_kph"), name="speed_valid"),
+    _bounded("sample", "distance_m"),
+    _bounded("sample", "speed_kph"),
 )
 
 # Format long : une ligne par instant et par roue. Mesures nullables (trous de capteur).
@@ -198,12 +198,10 @@ tyre_sample = Table(
     # Un échantillon de pneu appartient à un instant existant : c'est lui qui porte la distance.
     ForeignKeyConstraint(["lap_id", "sample_index"], ["sample.lap_id", "sample.sample_index"]),
     CheckConstraint(_in("position", TYRE_POSITIONS), name="position_valid"),
-    CheckConstraint("temp_c BETWEEN -40 AND 250", name="temp_range"),
-    CheckConstraint(_finite_positive("pressure_bar"), name="pressure_valid"),
-    CheckConstraint("slip_angle_deg BETWEEN -180 AND 180", name="slip_angle_range"),
-    CheckConstraint(
-        "slip_ratio > '-Infinity' AND slip_ratio < 'Infinity'", name="slip_ratio_valid"
-    ),
+    _bounded("tyre_sample", "temp_c"),
+    _bounded("tyre_sample", "pressure_bar"),
+    _bounded("tyre_sample", "slip_angle_deg"),
+    _bounded("tyre_sample", "slip_ratio"),
 )
 
 # --- Agrégats par tour ---------------------------------------------------------------
@@ -216,7 +214,7 @@ lap_sector = Table(
     Column("sector", SmallInteger, primary_key=True, autoincrement=False),
     Column("sector_time_s", Double, nullable=False),
     CheckConstraint("sector BETWEEN 1 AND 3", name="sector_valid"),
-    CheckConstraint(_finite_positive("sector_time_s"), name="sector_time_valid"),
+    _bounded("lap_sector", "sector_time_s"),
 )
 
 tyre_lap = Table(

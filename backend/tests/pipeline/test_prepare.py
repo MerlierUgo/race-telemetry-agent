@@ -1,7 +1,7 @@
 """Chaîne source → lignes canoniques, sur des runs inventés (fixtures/raw_runs.py)."""
 
 import math
-from dataclasses import fields, is_dataclass
+from dataclasses import fields, is_dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 from fixtures.raw_runs import CIRCUIT, make_raw_run, with_samples
 
+from race_telemetry_agent.db.bounds import BOUNDS
 from race_telemetry_agent.db.schema import TYRE_POSITIONS
 from race_telemetry_agent.pipeline import (
     CanonicalRun,
@@ -331,8 +332,8 @@ def test_degenerate_laps_are_rejected() -> None:
         )
 
 
-def test_a_boundary_at_the_start_line_gives_a_null_sector_and_is_rejected() -> None:
-    circuit = Circuit(1, "Circuit Imaginaire", 1000.0, "clockwise", 0.0, 650.0)
+def test_a_boundary_right_after_the_start_line_gives_a_null_sector_and_is_rejected() -> None:
+    circuit = Circuit(1, "Circuit Imaginaire", 1000.0, "clockwise", 0.001, 650.0)
     with pytest.raises(PipelineError, match="temps de secteur nul"):
         prepared(circuit=circuit)
 
@@ -341,3 +342,74 @@ def test_a_run_with_a_thousand_laps_is_rejected() -> None:
     raw = make_raw_run((0.2,) * 1000, rate_hz=10)
     with pytest.raises(PipelineError, match="1000 tours ou plus"):
         prepare_run(raw, PipelineConfig(target_rate_hz=10, time_tolerance_s=0.005))
+
+
+# --- Bornes physiques (les mêmes que les CHECK de la base) -----------------------------
+
+
+@pytest.mark.parametrize(
+    ("column", "marker", "expected"),
+    [
+        ("temp_c_FR", 777.123, r"run 7, tour 2, roue FR : tyre_sample\.temp_c hors bornes"),
+        ("pressure_bar_RL", -4242.42, r"roue RL : tyre_sample\.pressure_bar hors bornes"),
+        ("slip_angle_deg_RR", 999.777, r"roue RR : tyre_sample\.slip_angle_deg hors bornes"),
+    ],
+)
+def test_tyre_value_out_of_bounds_is_rejected_without_citing_it(
+    column: str, marker: float, expected: str
+) -> None:
+    raw = make_raw_run()
+    frame = raw.samples.copy()
+    frame.loc[2151, column] = marker  # tour 2 commence à 2101 : 2151 = échantillon retenu n° 5
+    with pytest.raises(PipelineError, match=expected) as raised:
+        prepare_run(with_samples(raw, frame), CONFIG)
+    assert str(abs(marker)).split(".")[0] not in str(raised.value)
+
+
+def test_an_out_of_bounds_value_between_kept_samples_is_not_stored_so_not_checked() -> None:
+    """Seules les valeurs stockées sont contrôlées : c'est ce que la base verrait."""
+    raw = make_raw_run()
+    frame = raw.samples.copy()
+    frame.loc[2152, "temp_c_FR"] = 777.0
+    prepare_run(with_samples(raw, frame), CONFIG)
+
+
+def test_run_and_circuit_values_out_of_bounds_are_rejected_without_citing_them() -> None:
+    raw = make_raw_run()
+    with pytest.raises(PipelineError, match=r"run 7 : run\.track_temp_c hors bornes") as raised:
+        prepare_run(replace(raw, track_temp_c=912.5), CONFIG)
+    assert "912" not in str(raised.value)
+    with pytest.raises(PipelineError, match=r"run\.air_temp_c hors bornes"):
+        prepare_run(replace(raw, air_temp_c=-77.0), CONFIG)
+    with pytest.raises(PipelineError, match=r"circuit\.length_m hors bornes"):
+        prepare_run(replace(raw, circuit=replace(raw.circuit, length_m=-5.0)), CONFIG)
+    with pytest.raises(PipelineError, match=r"circuit\.sector1_end_m"):
+        prepare_run(replace(raw, circuit=replace(raw.circuit, sector2_end_m=2000.0)), CONFIG)
+
+
+def test_bounds_check_matches_the_sql_condition_it_generates() -> None:
+    bound = BOUNDS["tyre_sample", "temp_c"]
+    values = np.array([-41.0, -40.0, 250.0, 250.1, np.inf, -np.inf, np.nan])
+    assert bound.contains(values).tolist() == [False, True, True, False, False, False, False]
+    assert BOUNDS["lap", "lap_time_s"].contains(np.array([0.0, 1e-9])).tolist() == [False, True]
+
+
+def test_blank_names_and_invalid_direction_are_rejected_without_citing_them() -> None:
+    raw = make_raw_run()
+    for broken, expected in (
+        (replace(raw, tyre_type="  "), "run.tyre_type vide"),
+        (replace(raw, driver=replace(raw.driver, alias="")), "driver.alias vide"),
+        (replace(raw, car=replace(raw.car, label=" ")), "car.label vide"),
+        (
+            replace(raw, car=replace(raw.car, team=replace(raw.car.team, name=""))),
+            "team.name vide",
+        ),
+        (replace(raw, circuit=replace(raw.circuit, name="")), "circuit.name vide"),
+        (
+            replace(raw, circuit=replace(raw.circuit, direction="MARQUEUR")),
+            "circuit.direction invalide",
+        ),
+    ):
+        with pytest.raises(PipelineError, match=expected) as raised:
+            prepare_run(broken, CONFIG)
+        assert "MARQUEUR" not in str(raised.value)

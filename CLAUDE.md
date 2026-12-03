@@ -84,7 +84,10 @@ Résumé (schéma `telemetry`) ; **`db/schema.py` fait foi**, choix expliqués d
 - **Données réelles et LLM** : seuls `ollama` et `azure_openai` (fournisseurs qui n'entraînent pas leurs
   modèles sur les données reçues) sont autorisés. Deux contrôles : `RealDataSource` refuse de se
   construire, et le backend refuse de démarrer si la base contient des données réelles
-  (`dataset_info`), avec un autre fournisseur.
+  (`dataset_info`), avec un autre fournisseur. La commande de vérification `python -m race_telemetry_agent.real_data
+  check` ne transmet rien à un LLM : elle lit via `RealRunReader` (hors ligne, sans base ni
+  client LLM, un test le vérifie) et n'est pas soumise à ce refus ; celui-ci s'applique à
+  l'ingestion en base et au démarrage du backend.
 - **Données personnelles et commerciales** : pilote, écurie et voiture des données réelles sont
   pseudonymisés à l'ingestion (alias définis à la main dans `data/real/runs.yaml`) : seuls les alias
   entrent en base. Les erreurs de lecture ou de validation ne citent ni valeur, ni nom de colonne source,

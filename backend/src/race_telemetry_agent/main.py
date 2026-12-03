@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from race_telemetry_agent import __version__
 from race_telemetry_agent.api import health
 from race_telemetry_agent.config import Settings, get_settings
-from race_telemetry_agent.db import create_engine
+from race_telemetry_agent.db.engine import create_engine
 from race_telemetry_agent.logging_config import configure_logging
 from race_telemetry_agent.services.health_checks import CachedCheck
 

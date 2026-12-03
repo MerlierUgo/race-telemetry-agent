@@ -55,3 +55,29 @@
   du précédent).
 - Le chronomètre arrondit le temps au tour à 10 ms : la distance du dernier échantillon peut
   manquer jusqu'à 0,5 m de la longueur du circuit.
+
+## Bloc C — données réelles (lecture et vérification)
+
+- Package `race_telemetry_agent.real_data` : `RealRunReader` (Parquet + `mapping.yaml` +
+  `runs.yaml` → `RawRun`, hors ligne), `RealDataSource` (interface `DataSource`, refuse de se
+  construire si `real_data_allowed` est faux, avant tout accès disque) et la commande
+  `python -m race_telemetry_agent.real_data check`.
+- **Lecteur hors ligne distinct de la source gardée** : la commande de vérification ne transmet
+  rien à un LLM et ne doit pas exiger `LLM_PROVIDER=ollama`. Le refus s'applique donc à
+  `RealDataSource` (ingestion, bloc D) et au démarrage du backend ; un test vérifie que la
+  commande n'importe ni client LLM, ni moteur, migrations, configuration ou API.
+  `db/__init__.py` n'importe plus rien (charger `db.schema` ou `db.bounds` chargeait le moteur
+  et la configuration) ; `main.py` importe `db.engine`.
+- Format validé : unités par canal (`m_s` pour la vitesse, `ms` seulement pour le temps),
+  `valid` facultatif en unité source vérifié avant la conversion, identifiants par rang
+  alphabétique des alias, Parquet « large ». Les erreurs de lecture et de validation ne citent
+  ni valeur, ni nom de colonne source, ni nom de fichier, ni alias : les clés choisies par
+  l'utilisateur sont masquées (`<clé>`), les erreurs pydantic réduites à l'emplacement et au
+  message standard.
+- Tolérance sur les trous isolés (`gaps.max_fill_samples`, 0 par défaut, 3 recommandé) :
+  interpolation linéaire de `t_lap_s`, `distance_m`, `speed_kph` seulement, jamais en bord de
+  tour ni à travers une remise à zéro ; le nombre de valeurs comblées est affiché par la commande.
+- `pyarrow` 26.0.1 (épinglé, validé).
+- Limites : le format Parquet réel n'a pas pu être vérifié (aucune lecture de `data/real/`) :
+  l'hypothèse « une colonne par canal et par roue » est celle de l'utilisateur. Un trou en bord
+  de tour reste fatal. Les alias ne sont pas contrôlés contre des noms réels.

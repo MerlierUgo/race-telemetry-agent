@@ -46,8 +46,8 @@ exclude = ["^frontend/", "^data/"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-# Clients sans stubs publiés : Docker (testcontainers) et Plotly (figures de contrôle).
-module = ["docker", "docker.*", "plotly", "plotly.*"]
+# Clients sans stubs publiés : Docker (testcontainers), Plotly (figures de contrôle), PyArrow.
+module = ["docker", "docker.*", "plotly", "plotly.*", "pyarrow", "pyarrow.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]

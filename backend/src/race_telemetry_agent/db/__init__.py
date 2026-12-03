@@ -1,5 +1,6 @@
-"""Accès à PostgreSQL : moteur applicatif, schéma de référence, amorçage et migrations."""
+"""Accès à PostgreSQL : moteur applicatif (`db.engine`), schéma de référence (`db.schema`),
+bornes (`db.bounds`), amorçage et migrations.
 
-from race_telemetry_agent.db.engine import create_engine
-
-__all__ = ["create_engine"]
+Ce fichier n'importe rien : charger `db.schema` ou `db.bounds` (définitions statiques, utilisées
+par le pipeline) ne doit pas charger le moteur ni la configuration.
+"""

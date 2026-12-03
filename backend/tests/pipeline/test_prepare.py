@@ -16,10 +16,11 @@ from race_telemetry_agent.pipeline import (
     Circuit,
     PipelineConfig,
     PipelineError,
+    RawRun,
     prepare_run,
 )
 
-CONFIG = PipelineConfig(target_rate_hz=10, time_tolerance_s=0.005)
+CONFIG = PipelineConfig(target_rate_hz=10, time_tolerance_s=0.005, slip_ratio_min_speed_kph=10.0)
 DURATIONS = (21.0, 20.0, 20.5, 22.0)
 
 
@@ -87,7 +88,12 @@ def test_run_time_accumulates_the_lap_times() -> None:
 def test_target_rate_is_recorded_and_must_divide_the_source_rate() -> None:
     assert prepared().sample_rate_hz == 10
     with pytest.raises(PipelineError, match="multiple entier"):
-        prepare_run(make_raw_run(), PipelineConfig(target_rate_hz=30, time_tolerance_s=0.005))
+        prepare_run(
+            make_raw_run(),
+            PipelineConfig(
+                target_rate_hz=30, time_tolerance_s=0.005, slip_ratio_min_speed_kph=10.0
+            ),
+        )
     with pytest.raises(PipelineError, match="multiple entier"):
         prepare_run(make_raw_run(rate_hz=5), CONFIG)
 
@@ -103,6 +109,52 @@ def test_short_lived_slip_peak_between_kept_samples_is_lost() -> None:
     frame.loc[403:405, "slip_ratio_FL"] = 0.9  # 4,03 s à 4,05 s, hors des multiples de 0,1 s
     lap = prepare_run(with_samples(raw, frame), CONFIG).laps[0]
     assert max(r.slip_ratio for r in lap.tyre_samples if r.slip_ratio is not None) < 0.1
+
+
+# --- Slip ratio près de l'arrêt -------------------------------------------------------
+
+
+def _slow_start(raw: RawRun) -> pd.DataFrame:
+    """Les 0,5 premières secondes à 4 km/h, avec un slip ratio aberrant (division par ~0)."""
+    frame = raw.samples.copy()
+    frame.loc[0:49, "speed_kph"] = 4.0
+    for position in ("FL", "FR", "RL", "RR"):
+        frame.loc[0:49, f"slip_ratio_{position}"] = 9999.0
+    return frame
+
+
+def test_slip_ratio_is_null_below_the_speed_threshold_and_kept_above() -> None:
+    raw = make_raw_run((20.0,))
+    lap = prepare_run(with_samples(raw, _slow_start(raw)), CONFIG).laps[0]
+    speed = {row.sample_index: row.speed_kph for row in lap.samples}
+    rows = [r for r in lap.tyre_samples if r.position == "FL"]
+    assert all(r.slip_ratio is None for r in rows if speed[r.sample_index] < 10.0)
+    assert all(r.slip_ratio is not None for r in rows if speed[r.sample_index] >= 10.0)
+    assert sum(speed[r.sample_index] < 10.0 for r in rows) == 5  # 0 à 0,4 s, à 10 Hz
+    # Les autres mesures de pneu ne sont pas touchées.
+    assert all(r.temp_c is not None for r in rows)
+
+
+def test_slip_ratio_threshold_is_configurable_and_applies_before_the_bounds_check() -> None:
+    """Une valeur aberrante près de l'arrêt ne rejette pas le run ; au-dessus du seuil, si."""
+    raw = make_raw_run((20.0,))
+    frame = _slow_start(raw)
+    assert prepare_run(with_samples(raw, frame), CONFIG).laps[0].tyre_samples
+    no_threshold = PipelineConfig(
+        target_rate_hz=10, time_tolerance_s=0.005, slip_ratio_min_speed_kph=0.0
+    )
+    with pytest.raises(
+        PipelineError, match=r"tour 1, roue \w\w : tyre_sample.slip_ratio hors bornes"
+    ):
+        prepare_run(with_samples(raw, frame), no_threshold)
+    frame.loc[0:49, "speed_kph"] = 50.0  # au-dessus du seuil : la valeur aberrante compte
+    with pytest.raises(PipelineError, match="slip_ratio hors bornes"):
+        prepare_run(with_samples(raw, frame), CONFIG)
+
+
+def test_negative_slip_ratio_threshold_is_refused() -> None:
+    with pytest.raises(ValueError, match="slip_ratio_min_speed_kph"):
+        PipelineConfig(target_rate_hz=10, time_tolerance_s=0.005, slip_ratio_min_speed_kph=-1.0)
 
 
 # --- Temps au tour et agrégats --------------------------------------------------------
@@ -303,9 +355,9 @@ def test_errors_do_not_cite_source_column_names_or_values() -> None:
 
 def test_pipeline_config_is_validated() -> None:
     with pytest.raises(ValueError, match="target_rate_hz"):
-        PipelineConfig(target_rate_hz=0, time_tolerance_s=0.005)
+        PipelineConfig(target_rate_hz=0, time_tolerance_s=0.005, slip_ratio_min_speed_kph=10.0)
     with pytest.raises(ValueError, match="time_tolerance_s"):
-        PipelineConfig(target_rate_hz=10, time_tolerance_s=0)
+        PipelineConfig(target_rate_hz=10, time_tolerance_s=0, slip_ratio_min_speed_kph=10.0)
 
 
 def test_a_second_run_is_independent() -> None:
@@ -328,7 +380,7 @@ def test_degenerate_laps_are_rejected() -> None:
     with pytest.raises(PipelineError, match="temps au tour nul"):
         prepare_run(
             with_samples(raw, sub_millisecond),
-            PipelineConfig(target_rate_hz=10, time_tolerance_s=1.0),
+            PipelineConfig(target_rate_hz=10, time_tolerance_s=1.0, slip_ratio_min_speed_kph=10.0),
         )
 
 
@@ -341,7 +393,12 @@ def test_a_boundary_right_after_the_start_line_gives_a_null_sector_and_is_reject
 def test_a_run_with_a_thousand_laps_is_rejected() -> None:
     raw = make_raw_run((0.2,) * 1000, rate_hz=10)
     with pytest.raises(PipelineError, match="1000 tours ou plus"):
-        prepare_run(raw, PipelineConfig(target_rate_hz=10, time_tolerance_s=0.005))
+        prepare_run(
+            raw,
+            PipelineConfig(
+                target_rate_hz=10, time_tolerance_s=0.005, slip_ratio_min_speed_kph=10.0
+            ),
+        )
 
 
 # --- Bornes physiques (les mêmes que les CHECK de la base) -----------------------------
@@ -391,7 +448,12 @@ def test_bounds_check_matches_the_sql_condition_it_generates() -> None:
     bound = BOUNDS["tyre_sample", "temp_c"]
     values = np.array([-41.0, -40.0, 250.0, 250.1, np.inf, -np.inf, np.nan])
     assert bound.contains(values).tolist() == [False, True, True, False, False, False, False]
-    assert BOUNDS["lap", "lap_time_s"].contains(np.array([0.0, 1e-9])).tolist() == [False, True]
+    assert BOUNDS["lap", "lap_time_s"].contains(np.array([0.0, 1e-9, 2000.0, 2000.1])).tolist() == [
+        False,
+        True,
+        True,
+        False,
+    ]
 
 
 def test_blank_names_and_invalid_direction_are_rejected_without_citing_them() -> None:

@@ -1,8 +1,8 @@
 """Schéma canonique `telemetry` : source de vérité unique des tables (SQLAlchemy Core).
 
 Utilisé par :
-- la migration de base 0002 (écrite explicitement, mais vérifiée contre ce module par un test
-  `compare_metadata`) et l'autogénération des révisions suivantes ;
+- les migrations 0002 et 0003 (écrites explicitement, mais vérifiées contre ce module par des
+  tests `compare_metadata` et CHECK) et l'autogénération des révisions suivantes ;
 - l'ingestion, et les requêtes paramétrées de l'agent (étape 3), construites à partir de ces
   objets `Table`.
 

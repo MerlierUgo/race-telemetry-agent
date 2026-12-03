@@ -29,3 +29,14 @@
   et la validation du pipeline, qui rejette une valeur hors bornes avant toute insertion : une
   violation de CHECK renverrait un message PostgreSQL contenant la ligne entière. Un test compare
   pipeline et base migrée.
+- Bornes de validité (révision `0003`, 2026-12-02) : l'utilisateur a ajusté les bornes de
+  `db/bounds.py` (longueur, températures de piste et d'air, temps au tour, pression : bornes
+  basses exclusives, slip ratio : ±180). La `0002`, déjà appliquée, reste intacte ; la `0003`
+  remplace six CHECK, avec
+  des valeurs figées (sans import de `bounds.py`), et son `downgrade` remet ceux de la `0002`.
+  Les bornes restent des bornes de VALIDITÉ ; les plages propres à une source se déclarent dans
+  le mapping des données réelles (bloc C).
+- Slip ratio : le pipeline le met à NULL quand la vitesse stockée est sous un seuil configurable
+  (`PipelineConfig.slip_ratio_min_speed_kph`, 10 km/h pour le jeu synthétique) : il n'a pas de
+  sens physique près de l'arrêt. La règle s'applique AVANT le contrôle des bornes, pour qu'une
+  valeur aberrante à l'arrêt ne rejette pas le run.

@@ -74,7 +74,10 @@ développement est à recréer une fois (`docker compose down -v`).
 - ✅ Les bornes physiques sont définies une fois (`db/bounds.py`) : `schema.py` en tire les CHECK,
   et le pipeline rejette toute valeur hors bornes AVANT l'insertion, avec une erreur qui ne
   cite ni la valeur ni la ligne (un message PostgreSQL contient la ligne entière). Les CHECK
-  restent en base comme dernière barrière ; un test les compare aux bornes du pipeline.
+  restent en base comme dernière barrière ; un test les compare aux bornes du pipeline. Ce sont
+  des bornes de validité (exclure l'impossible), pas des plages de fonctionnement ; elles
+  évoluent par une révision qui fige les nouvelles valeurs (la `0003` pour la première).
+  Le slip ratio, sans sens près de l'arrêt, est mis à NULL sous un seuil de vitesse configurable.
 - ⚠️ pandas représente une valeur absente par `NaN`, que la base refuse : le pipeline et
   l'ingestion doivent la convertir en `NULL` avant `COPY` (les données réelles ont environ
   1 % de trous sur les canaux pneus).

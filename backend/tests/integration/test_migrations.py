@@ -22,6 +22,16 @@ from race_telemetry_agent.db.schema import SCHEMA, TABLE_NAMES, metadata
 
 from .conftest import Postgres
 
+# (table, nom court) des CHECK remplacés par la 0003
+CHECKS_0003 = [
+    ("circuit", "length_valid"),
+    ("run", "track_temp_range"),
+    ("run", "air_temp_range"),
+    ("lap", "lap_time_valid"),
+    ("tyre_sample", "pressure_valid"),
+    ("tyre_sample", "slip_ratio_valid"),
+]
+
 pytestmark = pytest.mark.integration
 
 
@@ -87,6 +97,39 @@ def test_downgrade_base_keeps_roles_and_schemas_then_upgrade_restores(
         assert conn.execute("SELECT count(*) FROM telemetry.lap").fetchone() == (0,)
 
 
+def _check_conditions(postgres: Postgres, names: list[str]) -> dict[str, str]:
+    with postgres.connect_superuser() as conn:
+        rows = conn.execute(
+            "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
+            "WHERE contype = 'c' AND conname = ANY(%s)",
+            (names,),
+        ).fetchall()
+    return {str(name): str(definition) for name, definition in rows}
+
+
+def test_revision_0003_replaces_the_validity_bounds_and_downgrade_restores_them(
+    postgres: Postgres,
+) -> None:
+    """0003 remplace six CHECK ; `downgrade 0002` remet exactement ceux de la 0002."""
+    names = [f"ck_{c[0]}_{c[1]}" for c in CHECKS_0003]
+    config = migrate.make_config(postgres.url(TELEMETRY_OWNER))
+    after = _check_conditions(postgres, names)
+    assert len(after) == len(names)
+
+    command.downgrade(config, "0002")
+    try:
+        before = _check_conditions(postgres, names)
+        assert len(before) == len(names)
+        assert before != after
+        assert "-40" in before["ck_run_track_temp_range"]
+        assert "80" in before["ck_run_air_temp_range"]
+        assert "Infinity" in before["ck_tyre_sample_slip_ratio_valid"]
+    finally:
+        command.upgrade(config, "head")
+
+    assert _check_conditions(postgres, names) == after
+
+
 def test_database_left_on_the_old_base_revision_fails_loudly(postgres: Postgres) -> None:
     """Une base restée en 0001 (ancien modèle) ne doit pas sembler à jour."""
     config = migrate.make_config(postgres.url(TELEMETRY_OWNER))
@@ -98,7 +141,7 @@ def test_database_left_on_the_old_base_revision_fails_loudly(postgres: Postgres)
             command.upgrade(config, "head")
     finally:
         with postgres.connect_superuser() as conn:
-            conn.execute(set_version, ("0002",))
+            conn.execute(set_version, ("0003",))
 
 
 def test_autogenerate_detects_no_drift(postgres: Postgres, tmp_path: Path) -> None:
@@ -114,5 +157,5 @@ def test_autogenerate_detects_no_drift(postgres: Postgres, tmp_path: Path) -> No
     )
 
     generated = (scripts / "versions" / "0099_aucun_écart.py").read_text(encoding="utf-8")
-    assert "down_revision: str | None = '0002'" in generated
+    assert "down_revision: str | None = '0003'" in generated
     assert "op." not in generated, "aucune opération attendue : la base correspond au schéma"

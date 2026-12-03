@@ -64,18 +64,20 @@ class ColumnBound:
 
 
 COLUMN_BOUNDS: tuple[ColumnBound, ...] = (
-    ColumnBound("circuit", "length_m", "length_valid", Bound(low=0, low_inclusive=False)),
-    ColumnBound("run", "track_temp_c", "track_temp_range", Bound(-40, 80)),
-    ColumnBound("run", "air_temp_c", "air_temp_range", Bound(-40, 80)),
-    ColumnBound("lap", "lap_time_s", "lap_time_valid", Bound(low=0, low_inclusive=False)),
+    ColumnBound("circuit", "length_m", "length_valid", Bound(0, 50000, low_inclusive=False)),
+    ColumnBound("run", "track_temp_c", "track_temp_range", Bound(0, 100)),
+    ColumnBound("run", "air_temp_c", "air_temp_range", Bound(0, 100)),
+    ColumnBound("lap", "lap_time_s", "lap_time_valid", Bound(0, 2000, low_inclusive=False)),
     ColumnBound("lap", "avg_speed_kph", "avg_speed_valid", Bound(low=0)),
     ColumnBound("sample", "t_lap_s", "t_lap_valid", Bound(low=0)),
     ColumnBound("sample", "distance_m", "distance_valid", Bound(low=0)),
     ColumnBound("sample", "speed_kph", "speed_valid", Bound(low=0)),
     ColumnBound("tyre_sample", "temp_c", "temp_range", Bound(-40, 250)),
-    ColumnBound("tyre_sample", "pressure_bar", "pressure_valid", Bound(low=0, low_inclusive=False)),
+    ColumnBound(
+        "tyre_sample", "pressure_bar", "pressure_valid", Bound(0, 5, low_inclusive=False)
+    ),  # en bar
     ColumnBound("tyre_sample", "slip_angle_deg", "slip_angle_range", Bound(-180, 180)),
-    ColumnBound("tyre_sample", "slip_ratio", "slip_ratio_valid", Bound()),
+    ColumnBound("tyre_sample", "slip_ratio", "slip_ratio_valid", Bound(-180, 180)),
     ColumnBound(
         "lap_sector", "sector_time_s", "sector_time_valid", Bound(low=0, low_inclusive=False)
     ),

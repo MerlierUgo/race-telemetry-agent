@@ -69,12 +69,17 @@ class PipelineConfig:
     target_rate_hz: int
     # Écart toléré entre le temps au tour et la durée comptée en échantillons.
     time_tolerance_s: float
+    # Sous cette vitesse (km/h, valeur stockée), le slip ratio est mis à NULL : il n'a pas de
+    # sens physique près de l'arrêt (division par une vitesse presque nulle).
+    slip_ratio_min_speed_kph: float
 
     def __post_init__(self) -> None:
         if self.target_rate_hz <= 0:
             raise ValueError("target_rate_hz doit être positif")
         if not self.time_tolerance_s > 0:
             raise ValueError("time_tolerance_s doit être positif")
+        if not self.slip_ratio_min_speed_kph >= 0:
+            raise ValueError("slip_ratio_min_speed_kph doit être positif ou nul")
 
 
 def _check_bounds(where: str, table: str, column: str, values: FloatArray) -> None:
@@ -244,7 +249,7 @@ def _prepare_lap(
             zip(stored["t_lap_s"], stored["distance_m"], speeds, strict=True)
         )
     )
-    tyre_samples, tyre_laps = _tyre_rows(where, lap, keep)
+    tyre_samples, tyre_laps = _tyre_rows(where, lap, keep, speeds, config)
     avg_speed = min(math.fsum(speeds.tolist()) / len(speeds), float(speeds.max()))
     _check_bounds(where, "lap", "lap_time_s", np.array([lap_time]))
     _check_bounds(where, "lap", "avg_speed_kph", np.array([avg_speed]))
@@ -280,12 +285,20 @@ def _optional(values: FloatArray) -> list[float | None]:
 
 
 def _tyre_rows(
-    where: str, lap: dict[str, FloatArray], keep: npt.NDArray[np.intp]
+    where: str,
+    lap: dict[str, FloatArray],
+    keep: npt.NDArray[np.intp],
+    speeds: FloatArray,
+    config: PipelineConfig,
 ) -> tuple[tuple[TyreSampleRow, ...], tuple[TyreLapRow, ...]]:
     sample_rows: list[TyreSampleRow] = []
     lap_rows: list[TyreLapRow] = []
     for position in TYRE_POSITIONS:
         rounded = {m: _rounded(lap[tyre_column(m, position)][keep], m) for m in TYRE_MEASURES}
+        # Avant le contrôle des bornes : près de l'arrêt, la valeur source n'est pas fiable.
+        rounded["slip_ratio"] = np.where(
+            speeds < config.slip_ratio_min_speed_kph, np.nan, rounded["slip_ratio"]
+        )
         for measure, values in rounded.items():
             _check_bounds(f"{where}, roue {position}", "tyre_sample", measure, values)
         series = {m: _optional(values) for m, values in rounded.items()}

@@ -10,7 +10,12 @@ import sys
 from pathlib import Path
 from typing import TextIO
 
-from race_telemetry_agent.pipeline import CanonicalRun, PipelineError, prepare_run
+from race_telemetry_agent.pipeline import (
+    CanonicalRun,
+    PipelineError,
+    RunRejectedError,
+    prepare_run,
+)
 from race_telemetry_agent.pipeline.model import CAR_CHANNELS, TYRE_MEASURES
 from race_telemetry_agent.real_data.errors import RealDataError
 from race_telemetry_agent.real_data.reader import RealRunReader
@@ -50,7 +55,7 @@ def run_check(data_dir: Path, out: TextIO) -> int:
             raw, report = reader.read_run(spec)
             run = prepare_run(raw, config)
         except (RealDataError, PipelineError) as error:
-            errors.append(str(error))
+            errors.extend(error.messages if isinstance(error, RunRejectedError) else [str(error)])
             continue
         except Exception as error:  # message d'une erreur inattendue : peut contenir des valeurs
             errors.append(f"run {spec.run_id} : erreur inattendue ({type(error).__name__})")

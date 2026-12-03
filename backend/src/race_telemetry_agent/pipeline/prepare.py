@@ -4,8 +4,10 @@ Partagée par toutes les sources. Définitions (ADR 0004 et plan de l'étape 2) 
 - un nouveau tour commence quand `t_lap_s` repart en arrière ;
 - rééchantillonnage : un point sur `source_rate / target_rate`, plus le dernier échantillon du
   tour (fin exacte) s'il n'est pas déjà retenu ; `sample_index` numérote les points retenus ;
-- temps au tour = dernier `t_lap_s` du tour ; contrôle : il doit coïncider, à la tolérance
-  près, avec la durée comptée en échantillons (détecte les trous d'échantillons) ;
+- un tour part de `t_lap_s` = 0 ou d'une période d'échantillonnage (chrono remis à zéro entre
+  deux mesures) ; les échantillons gardent leur `t_lap_s` d'origine, sans décalage ;
+- temps au tour = dernier `t_lap_s` du tour ; contrôle : (dernier - premier) doit coïncider, à la
+  tolérance près, avec (n - 1) / fréquence (détecte les trous d'échantillons) ;
 - toutes les valeurs sont arrondies (`DECIMALS`) AVANT agrégation : moyennes et maxima sont donc
   recalculables exactement depuis les lignes stockées ;
 - secteurs : temps cumulés interpolés au franchissement des bornes (données à pleine
@@ -55,11 +57,22 @@ DECIMALS = {
     "slip_ratio": 5,
 }
 
+# Marge relative sur le premier t_lap_s d'un tour (au plus une période d'échantillonnage).
+START_MARGIN = 1.01
+
 FloatArray = npt.NDArray[np.float64]
 
 
 class PipelineError(ValueError):
     """Run inexploitable. Le message ne contient ni valeur ni nom issu de la source."""
+
+
+class RunRejectedError(PipelineError):
+    """Run rejeté pour plusieurs tours : `messages` liste une erreur par tour fautif."""
+
+    def __init__(self, messages: list[str]) -> None:
+        super().__init__(chr(10).join(messages))
+        self.messages = tuple(messages)
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,13 +129,25 @@ def prepare_run(raw: RawRun, config: PipelineConfig) -> CanonicalRun:
     _check_lap_numbers(raw, numbers)
 
     laps: list[CanonicalLap] = []
+    errors: list[str] = []
     run_offset_s = 0.0
     for number, (start, stop) in enumerate(bounds, start=1):
-        lap = _prepare_lap(
-            raw, config, step, number, len(bounds), {c: v[start:stop] for c, v in columns.items()}
-        )
+        try:
+            lap = _prepare_lap(
+                raw,
+                config,
+                step,
+                number,
+                len(bounds),
+                {c: v[start:stop] for c, v in columns.items()},
+            )
+        except PipelineError as error:
+            errors.append(str(error))  # on continue : tous les tours fautifs sont listés
+            continue
         laps.append(_with_run_time(lap, run_offset_s))
         run_offset_s += lap.lap_time_s
+    if errors:
+        raise RunRejectedError(errors)
     return CanonicalRun(
         run_id=raw.run_id,
         circuit=raw.circuit,
@@ -227,13 +252,16 @@ def _prepare_lap(
         raise PipelineError(f"{where} : moins de deux échantillons")
     if (np.diff(t_lap) <= 0).any():
         raise PipelineError(f"{where} : temps dans le tour non strictement croissant")
-    if t_lap[0] > 1 / raw.sample_rate_hz:
+    period = 1 / raw.sample_rate_hz
+    # Certains enregistreurs remettent le chrono à zéro entre deux mesures : le premier
+    # échantillon vaut alors une période, pas zéro. Les deux départs sont acceptés.
+    if not 0 <= t_lap[0] <= period * START_MARGIN:
         raise PipelineError(f"{where} : le temps dans le tour ne part pas de zéro")
     if (np.diff(lap["distance_m"]) < 0).any():
         raise PipelineError(f"{where} : distance décroissante")
     lap_time = float(np.round(t_lap[-1], DECIMALS["t_lap_s"]))
     counted = (count - 1) / raw.sample_rate_hz
-    if abs(float(t_lap[-1]) - counted) > config.time_tolerance_s:
+    if abs(float(t_lap[-1] - t_lap[0]) - counted) > config.time_tolerance_s:
         raise PipelineError(f"{where} : temps au tour incohérent avec le nombre d'échantillons")
     if not lap_time > 0:
         raise PipelineError(f"{where} : temps au tour nul")

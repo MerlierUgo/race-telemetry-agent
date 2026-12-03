@@ -9,7 +9,12 @@ from race_telemetry_agent.pipeline.model import (
     RawRun,
     Team,
 )
-from race_telemetry_agent.pipeline.prepare import PipelineConfig, PipelineError, prepare_run
+from race_telemetry_agent.pipeline.prepare import (
+    PipelineConfig,
+    PipelineError,
+    RunRejectedError,
+    prepare_run,
+)
 from race_telemetry_agent.pipeline.source import DataSource, SourceKind
 
 __all__ = [
@@ -22,6 +27,7 @@ __all__ = [
     "PipelineConfig",
     "PipelineError",
     "RawRun",
+    "RunRejectedError",
     "SourceKind",
     "Team",
     "prepare_run",

@@ -17,6 +17,7 @@ from race_telemetry_agent.pipeline import (
     PipelineConfig,
     PipelineError,
     RawRun,
+    RunRejectedError,
     prepare_run,
 )
 
@@ -334,6 +335,55 @@ def test_lap_must_start_at_zero() -> None:
     frame.loc[frame.index[:2101], "t_lap_s"] += 5.0  # le premier tour démarre à 5 s
     with pytest.raises(PipelineError, match="ne part pas de zéro"):
         prepare_run(with_samples(raw, frame), CONFIG)
+
+
+def test_a_lap_starting_one_sampling_period_late_is_accepted_and_not_shifted() -> None:
+    """Chrono remis à zéro entre deux mesures : le premier échantillon vaut une période."""
+    raw = make_raw_run(DURATIONS)
+    reference = prepare_run(raw, CONFIG)
+    zeros = raw.samples["t_lap_s"].to_numpy() == 0.0
+    frame = raw.samples.loc[~zeros].reset_index(drop=True)  # plus d'échantillon à t = 0
+    run = prepare_run(with_samples(raw, frame), CONFIG)
+    for lap, ref in zip(run.laps, reference.laps, strict=True):
+        assert lap.samples[0].t_lap_s == pytest.approx(0.01)  # sans décalage
+        assert lap.lap_time_s == ref.lap_time_s  # dernier t_lap_s, inchangé
+
+
+def test_a_lap_starting_at_zero_is_still_accepted() -> None:
+    run = prepared()
+    assert all(lap.samples[0].t_lap_s == 0.0 for lap in run.laps)
+
+
+def test_a_lap_starting_later_than_one_period_or_negative_is_rejected() -> None:
+    raw = make_raw_run()
+    for offset in (0.05, -0.01):
+        frame = raw.samples.copy()
+        frame.loc[frame.index[:2101], "t_lap_s"] += offset
+        with pytest.raises(PipelineError, match="ne part pas de zéro"):
+            prepare_run(with_samples(raw, frame), CONFIG)
+
+
+def test_a_missing_sample_is_still_detected_when_the_lap_starts_one_period_late() -> None:
+    raw = make_raw_run()
+    frame = raw.samples.copy()
+    frame["t_lap_s"] += 0.01
+    frame = frame.drop(index=500).reset_index(drop=True)
+    with pytest.raises(PipelineError, match=r"tour 1 : temps au tour incohérent"):
+        prepare_run(with_samples(raw, frame), CONFIG)
+
+
+def test_every_faulty_lap_is_reported_not_only_the_first() -> None:
+    raw = make_raw_run(DURATIONS)
+    frame = raw.samples.copy()
+    starts = np.flatnonzero(frame["t_lap_s"].to_numpy() == 0.0)
+    frame.loc[frame.index[starts[0] + 50], "distance_m"] = 0.0  # tour 1 : distance décroissante
+    frame = frame.drop(index=[int(starts[1]) + 20, int(starts[2]) + 20]).reset_index(drop=True)
+    with pytest.raises(RunRejectedError) as caught:
+        prepare_run(with_samples(raw, frame), CONFIG)
+    assert len(caught.value.messages) == 3
+    assert any("tour 1" in m for m in caught.value.messages)
+    assert any("tour 2" in m for m in caught.value.messages)
+    assert any("tour 3" in m for m in caught.value.messages)
 
 
 def test_empty_run_is_rejected() -> None:

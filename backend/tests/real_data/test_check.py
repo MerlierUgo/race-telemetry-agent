@@ -67,6 +67,19 @@ def test_check_lists_errors_in_the_usual_format_and_keeps_going(tmp_path: Path) 
     assert "987654321" not in text and MARKER not in text.lower()
 
 
+def test_check_lists_every_faulty_lap_of_a_run(tmp_path: Path) -> None:
+    def edit(_: int, frame: pd.DataFrame) -> pd.DataFrame:
+        starts = (frame[source_column("t_lap_s")].to_numpy() == 0.0).nonzero()[0]
+        # un échantillon manquant dans chacun des trois premiers tours
+        return frame.drop(index=[int(i) + 20 for i in starts[:3]]).reset_index(drop=True)
+
+    write_dataset(tmp_path, run_ids=(7,), edit=edit)
+    code, text = _run(tmp_path)
+    assert code == 1 and "Erreurs : 3" in text
+    for lap in (1, 2, 3):
+        assert f"run 7, tour {lap} : temps au tour incohérent" in text
+
+
 def test_check_reports_unreadable_descriptions_without_traceback(tmp_path: Path) -> None:
     write_dataset(tmp_path, run_ids=(7,))
     (tmp_path / "mapping.yaml").write_text("version: 2\n", encoding="utf-8")

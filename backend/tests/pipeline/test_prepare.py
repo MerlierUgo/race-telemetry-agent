@@ -525,3 +525,25 @@ def test_blank_names_and_invalid_direction_are_rejected_without_citing_them() ->
         with pytest.raises(PipelineError, match=expected) as raised:
             prepare_run(broken, CONFIG)
         assert "MARQUEUR" not in str(raised.value)
+
+
+def test_unknown_run_metadata_is_accepted_and_kept_unknown() -> None:
+    raw = make_raw_run()
+    unknown = replace(
+        raw,
+        run_date=None,
+        track_temp_c=None,
+        air_temp_c=None,
+        circuit=replace(raw.circuit, direction=None),
+    )
+    run = prepare_run(unknown, CONFIG)
+    assert (run.run_date, run.track_temp_c, run.air_temp_c) == (None, None, None)
+    assert run.circuit.direction is None
+
+
+def test_a_known_but_invalid_direction_or_temperature_is_still_rejected() -> None:
+    raw = make_raw_run()
+    with pytest.raises(PipelineError, match=r"circuit\.direction invalide"):
+        prepare_run(replace(raw, circuit=replace(raw.circuit, direction="nord")), CONFIG)
+    with pytest.raises(PipelineError, match=r"run\.track_temp_c hors bornes"):
+        prepare_run(replace(raw, track_temp_c=500.0), CONFIG)

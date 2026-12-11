@@ -88,6 +88,17 @@ Résumé (schéma `telemetry`) ; **`db/schema.py` fait foi**, choix expliqués d
   check` ne transmet rien à un LLM : elle lit via `RealRunReader` (hors ligne, sans base ni
   client LLM, un test le vérifie) et n'est pas soumise à ce refus ; celui-ci s'applique à
   l'ingestion en base et au démarrage du backend.
+- **Deux piles Docker séparées** : la pile de développement (`docker-compose.yml`, `.env`) ne
+  reçoit que des données synthétiques, ingérées par `db-init` au premier `up` (`--if-empty`) ;
+  la pile « données réelles » (`docker-compose.real.yml`, projet `race-telemetry-agent-real`,
+  volume et `.env.real` propres) reçoit les données réelles par
+  `python -m race_telemetry_agent.ingest real`, commande que SEUL l'utilisateur lance. Une base
+  ne mélange jamais les deux natures (`dataset_info`) ; le backend de la pile réelle exige
+  `LLM_PROVIDER=ollama` ou `azure_openai` (`REQUIRE_REAL_DATA_ALLOWED`). `.env.real` est
+  couvert par les mêmes interdictions que `.env`.
+- **Métadonnées inconnues** : date, températures du run et sens du circuit sont facultatifs
+  (NULL = inconnu) ; une valeur inconnue n'est jamais remplacée par une valeur plausible, et
+  l'agent répond « non renseigné ».
 - **Données personnelles et commerciales** : pilote, écurie et voiture des données réelles sont
   pseudonymisés à l'ingestion (alias définis à la main dans `data/real/runs.yaml`) : seuls les alias
   entrent en base. Les erreurs de lecture ou de validation ne citent ni valeur, ni nom de colonne source,
@@ -98,7 +109,7 @@ Résumé (schéma `telemetry`) ; **`db/schema.py` fait foi**, choix expliqués d
 - **Données réelles et assistant de code** : Claude ne lit JAMAIS `data/real/` (ni `data/raw/`) :
   ni contenu, ni colonnes, ni schéma, ni aperçu, ni liste détaillée, même pour déboguer
   (pas de cat/head/ls, pas de pandas/pyarrow sur ces chemins, pas de Read/Grep/Glob).
-  Tout ce qu'il lit part vers une API tierce. Même interdiction pour `.env` (clés API).
+  Tout ce qu'il lit part vers une API tierce. Même interdiction pour `.env` et `.env.real` (clés API).
   - Claude ne lance jamais de script qui parcourt `data/` en entier : uniquement `data/synthetic/`.
     mypy et ruff excluent `data/` ; les lancer avec `uv run mypy` (sans argument) et
     `uv run ruff check backend scripts` (grâce à ces exclusions, `.` reste sûr, comme dans `/close-step`).

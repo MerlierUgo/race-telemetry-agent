@@ -7,9 +7,9 @@ exécuté de façon déterministe.
 Conteneurisé (PostgreSQL, FastAPI, React), LLM configurable (Mistral, Ollama ou Azure OpenAI),
 pensé pour être déployé plus tard sur Azure.
 
-> **État** : V0, étape 2 en cours — rôles PostgreSQL, migrations et schéma du modèle par run
-> (échantillons à 10 Hz) en place. Pipeline de données, générateur, `DataSource` et ingestion
-> à venir. L'agent n'est pas encore implémenté.
+> **État** : V0, étape 2 en cours — modèle par run (échantillons à 10 Hz), pipeline commun,
+> données synthétiques, lecture des données réelles et ingestion par `COPY` en place. Clôture de
+> l'étape à venir. L'agent n'est pas encore implémenté.
 
 ## Prérequis
 
@@ -31,8 +31,8 @@ obligatoires (voir [`.env.example`](.env.example)).
 | `azure_openai` | Cible de déploiement | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_API_VERSION` | ✅ |
 
 > ⚠️ Avec le plan gratuit Mistral, les données envoyées peuvent servir à l'entraînement :
-> **données synthétiques uniquement**. Les données réelles (ingestion à venir) ne seront
-> acceptées qu'avec `ollama` ou `azure_openai`.
+> **données synthétiques uniquement**. Les données réelles ne sont
+> acceptées qu'avec `ollama` ou `azure_openai`, dans la [pile dédiée](#pile--données-réelles-).
 
 Les clés API ne vivent que dans `.env` (jamais commité) ; elles ne sont ni loggées ni renvoyées
 par l'API. Une variable obligatoire manquante fait échouer le démarrage du backend avec un
@@ -53,8 +53,11 @@ cp .env.example .env      # puis renseigner MISTRAL_API_KEY et les 3 mots de pas
 docker compose up
 ```
 
-Au démarrage, le service ponctuel `db-init` prépare la base (voir [Base de données](#base-de-données)),
-puis le backend démarre une fois `db-init` terminé avec succès.
+Au démarrage, le service ponctuel `db-init` prépare la base (voir [Base de données](#base-de-données)) :
+amorçage, migrations, puis ingestion du jeu **synthétique** si la base est vide (`--if-empty` :
+environ 30 s à 1 min la première fois, quelques secondes ensuite). Le backend démarre une fois
+`db-init` terminé avec succès. Après une mise à jour du code qui change les dépendances
+Python : `docker compose up -d --build`.
 
 | Service | URL |
 |---|---|
@@ -93,7 +96,9 @@ modèle de données : [ADR 0004](docs/adr/0004-modele-de-donnees-par-run.md)) :
 À chaque `docker compose up`, `db-init` (idempotent) :
 1. **amorce** la base en superutilisateur : crée les rôles s'ils manquent, réapplique leurs mots
    de passe (lus dans `.env`), crée les schémas, retire `CREATE` sur `public` ;
-2. **migre** le schéma `telemetry` jusqu'à la dernière révision, en tant que `telemetry_owner`.
+2. **migre** le schéma `telemetry` jusqu'à la dernière révision, en tant que `telemetry_owner` ;
+3. **ingère** le jeu synthétique (`python -m race_telemetry_agent.ingest synthetic --if-empty`)
+   si `dataset_info` est vide : `COPY`, une seule transaction (tout ou rien).
 
 Les tables sont définies une seule fois, en SQLAlchemy Core, dans
 [`db/schema.py`](backend/src/race_telemetry_agent/db/schema.py). Les migrations sont écrites
@@ -112,9 +117,9 @@ docker compose run --rm db-init python -m race_telemetry_agent.db.migrate histor
 uv run python -m race_telemetry_agent.db.migrate upgrade head
 
 # Nouvelle révision, après modification de db/schema.py : fichier
-# backend/src/race_telemetry_agent/db/migrations/versions/0004_<message>.py, à relire
-uv run python -m race_telemetry_agent.db.migrate revision -m "ajout colonne" --rev-id 0004 --autogenerate
-uv run python -m race_telemetry_agent.db.migrate revision -m "migration manuelle" --rev-id 0005
+# backend/src/race_telemetry_agent/db/migrations/versions/0005_<message>.py, à relire
+uv run python -m race_telemetry_agent.db.migrate revision -m "ajout colonne" --rev-id 0005 --autogenerate
+uv run python -m race_telemetry_agent.db.migrate revision -m "migration manuelle" --rev-id 0006
 ```
 
 `downgrade base` supprime les tables et les droits du lecteur, mais jamais les rôles ni les schémas.
@@ -125,6 +130,21 @@ uv run python -m race_telemetry_agent.db.migrate revision -m "migration manuelle
 > `docker compose up -d --build`. Voir l'[ADR 0004](docs/adr/0004-modele-de-donnees-par-run.md).
 L'amorçage seul : `python -m race_telemetry_agent.db.bootstrap`.
 
+**Ingestion** (rôle propriétaire, `MIGRATIONS_DATABASE_URL`) : `COPY` en une transaction,
+idempotente (relancer remplace tout le contenu et redonne le même état), jamais de mélange
+entre données synthétiques et réelles (`dataset_info`).
+
+```bash
+# Dans Docker : relancer l'ingestion synthétique (remplace le contenu)
+docker compose run --rm db-init python -m race_telemetry_agent.ingest synthetic
+# Sans effet si la base est déjà ingérée (c'est ce que fait db-init à chaque up)
+docker compose run --rm db-init python -m race_telemetry_agent.ingest synthetic --if-empty
+```
+
+Le backend lit `dataset_info` au démarrage : avec un fournisseur LLM non autorisé (`mistral`),
+il refuse de démarrer si la base contient des données réelles, ou si la nature des données
+est illisible.
+
 **Tests d'intégration** : ils démarrent leur propre PostgreSQL jetable (testcontainers) et
 tournent **depuis l'hôte**, jamais dans le conteneur backend : aucun socket Docker n'est monté
 dans un conteneur. Sans Docker, ils sont sautés.
@@ -133,6 +153,43 @@ dans un conteneur. Sans Docker, ils sont sautés.
 uv run pytest -m integration        # droits des rôles, amorçage, migrations
 uv run pytest -m "not integration"  # tests rapides, sans Docker
 ```
+
+## Pile « données réelles »
+
+Les données réelles ne passent **jamais** par la pile de développement : elles vivent dans un
+projet compose distinct (`race-telemetry-agent-real`) avec son propre volume PostgreSQL, son
+fichier d'environnement `.env.real` et des ports décalés (5433, 8001, 5174). Le backend de
+cette pile exige `LLM_PROVIDER=ollama` ou `azure_openai` (`REQUIRE_REAL_DATA_ALLOWED=true`) ;
+`db-init` n'y ingère rien. L'ingestion est une commande que **seul l'utilisateur** lance, à la main.
+
+```bash
+# 1. Préparer l'environnement (jamais commité) : mots de passe distincts de ceux de .env,
+#    LLM_PROVIDER=ollama ou azure_openai
+cp .env.real.example .env.real
+
+# 2. Vérifier les fichiers hors ligne (ni base, ni LLM, rien n'est inséré)
+uv run python -m race_telemetry_agent.real_data check
+
+# 3. Démarrer la pile (base vide, migrée) ; ajouter --profile llm pour un Ollama dédié
+docker compose -p race-telemetry-agent-real -f docker-compose.real.yml --env-file .env.real up -d
+
+# 4. Ingérer les données réelles (data/real monté en lecture seule ; refuse tout fournisseur
+#    non autorisé avant de lire un fichier ; une transaction : tout ou rien)
+docker compose -p race-telemetry-agent-real -f docker-compose.real.yml --env-file .env.real   run --rm ingest
+
+# Arrêter / supprimer cette pile (et son volume de données réelles)
+docker compose -p race-telemetry-agent-real -f docker-compose.real.yml --env-file .env.real down
+docker compose -p race-telemetry-agent-real -f docker-compose.real.yml --env-file .env.real down -v
+```
+
+La commande `python -m race_telemetry_agent.ingest real` refuse de s'exécuter hors de ce
+service `ingest` (verrou de pile : `REQUIRE_REAL_DATA_ALLOWED=true` n'y est posé que par
+`docker-compose.real.yml`) : lancée depuis l'hôte, elle lirait `.env`, donc la base de
+développement. Relancer l'étape 4 remplace le contenu (même résultat). Une base ne change jamais de nature :
+pour repartir de zéro, `down -v` de la pile concernée. Ollama : un volume de modèles propre à
+cette pile (`--profile llm`), ou celui de la pile de développement en pointant
+`OLLAMA_BASE_URL` sur `http://host.docker.internal:11434`. Conventions des fichiers :
+[`data/README.md`](data/README.md).
 
 ## Commandes utiles
 

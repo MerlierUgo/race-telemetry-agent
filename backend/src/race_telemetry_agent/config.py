@@ -66,6 +66,14 @@ class Settings(BaseSettings):
     azure_openai_deployment: str | None = Field(default=None, min_length=1)
     azure_openai_api_version: str | None = Field(default=None, min_length=1)
 
+    # Pile « données réelles » : exige un fournisseur autorisé dès la configuration, avant même
+    # que la base ne contienne des données (la garde `dataset_info` couvre le reste).
+    require_real_data_allowed: bool = Field(
+        default=False,
+        description="Refuse de démarrer si le fournisseur LLM n'est pas autorisé avec des "
+        "données réelles (ollama ou azure_openai)",
+    )
+
     # --- /health -----------------------------------------------------------------------
     health_check_timeout_s: float = Field(
         default=2.0, gt=0, description="Timeout de chaque vérification de /health"
@@ -93,6 +101,10 @@ class Settings(BaseSettings):
         if missing:
             names = ", ".join(m.upper() for m in missing)
             raise ValueError(f"LLM_PROVIDER={self.llm_provider} exige : {names}")
+        if self.require_real_data_allowed and not self.real_data_allowed:
+            raise ValueError(
+                "REQUIRE_REAL_DATA_ALLOWED=true exige LLM_PROVIDER=ollama ou azure_openai"
+            )
         return self
 
     @property

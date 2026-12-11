@@ -27,7 +27,7 @@ def fingerprint(runs: Iterable[CanonicalRun]) -> str:
                     run.car,
                     run.driver,
                     run.tyre_type,
-                    run.run_date.isoformat(),
+                    None if run.run_date is None else run.run_date.isoformat(),
                     run.track_temp_c,
                     run.air_temp_c,
                     run.sample_rate_hz,

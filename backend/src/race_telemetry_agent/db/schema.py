@@ -1,7 +1,7 @@
 """Schéma canonique `telemetry` : source de vérité unique des tables (SQLAlchemy Core).
 
 Utilisé par :
-- les migrations 0002 et 0003 (écrites explicitement, mais vérifiées contre ce module par des
+- les migrations 0002 à 0004 (écrites explicitement, mais vérifiées contre ce module par des
   tests `compare_metadata` et CHECK) et l'autogénération des révisions suivantes ;
 - l'ingestion, et les requêtes paramétrées de l'agent (étape 3), construites à partir de ces
   objets `Table`.
@@ -111,7 +111,8 @@ circuit = Table(
     Column("circuit_id", Integer, primary_key=True, autoincrement=False),
     Column("name", Text, nullable=False, unique=True),
     Column("length_m", Double, nullable=False),
-    Column("direction", Text, nullable=False),
+    # NULL = sens inconnu (jamais remplacé par une valeur plausible).
+    Column("direction", Text),
     # Distances depuis la ligne ; le secteur 3 va de sector2_end_m à la fin du tour.
     Column("sector1_end_m", Double, nullable=False),
     Column("sector2_end_m", Double, nullable=False),
@@ -136,9 +137,10 @@ run = Table(
     Column("car_id", Integer, ForeignKey("car.car_id"), nullable=False, index=True),
     Column("driver_id", Integer, ForeignKey("driver.driver_id"), nullable=False, index=True),
     Column("tyre_type", Text, nullable=False),
-    Column("run_date", Date, nullable=False),
-    Column("track_temp_c", Double, nullable=False),
-    Column("air_temp_c", Double, nullable=False),
+    # NULL = inconnu : l'agent répondra « non renseigné ».
+    Column("run_date", Date),
+    Column("track_temp_c", Double),
+    Column("air_temp_c", Double),
     CheckConstraint(_not_blank("tyre_type"), name="tyre_type_not_blank"),
     _bounded("run", "track_temp_c"),
     _bounded("run", "air_temp_c"),

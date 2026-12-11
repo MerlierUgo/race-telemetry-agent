@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -8,6 +9,7 @@ from race_telemetry_agent.config import Settings, get_settings
 ENV_VARS = (
     "DATABASE_URL",
     "LOG_LEVEL",
+    "REQUIRE_REAL_DATA_ALLOWED",
     "LLM_PROVIDER",
     "MISTRAL_API_KEY",
     "MISTRAL_MODEL",
@@ -42,6 +44,13 @@ def _isolated_env(
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_dataset_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Le démarrage de l'application ne lit pas la base dans les tests d'API (la garde a ses
+    propres tests, `test_dataset_guard.py`)."""
+    monkeypatch.setattr("race_telemetry_agent.main.verify_dataset", AsyncMock())
 
 
 @pytest.fixture

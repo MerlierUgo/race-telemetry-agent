@@ -25,7 +25,7 @@ class _Model(BaseModel):
 
 class CircuitSpec(_Model):
     length_m: float = Field(gt=0)
-    direction: Direction
+    direction: Direction | None = None  # absent = inconnu
     sector1_end_m: float = Field(gt=0)
     sector2_end_m: float = Field(gt=0)
 
@@ -38,9 +38,10 @@ class RunSpec(_Model):
     car: Alias
     driver: Alias
     tyre_type: Alias
-    date: dt.date
-    track_temp_c: float
-    air_temp_c: float
+    # Facultatifs : absent = inconnu (NULL en base), jamais remplacé par une valeur plausible.
+    date: dt.date | None = None
+    track_temp_c: float | None = None
+    air_temp_c: float | None = None
     incident_laps: list[int] = Field(default_factory=list)
     status_overrides: dict[int, LapStatus] = Field(default_factory=dict)
 

@@ -33,6 +33,11 @@ data/
   source, un nom de fichier ni un nom réel). Code de sortie 1 si un run est inexploitable.
 - Le refus lié au fournisseur LLM (`real_data_allowed`) s'applique à l'**ingestion** en base
   (`RealDataSource`) et au démarrage du backend (`dataset_info`), pas à cette commande.
+- **Ingestion en base** : uniquement dans la pile « données réelles » (projet compose et volume
+  distincts de la pile de développement), par une commande que l'utilisateur lance lui-même :
+  voir le README, section « Pile données réelles ». Les données réelles n'entrent jamais dans
+  la base de développement ; l'assistant de code ne lance jamais cette ingestion. La commande
+  refuse de s'exécuter hors du service `ingest` de cette pile (`REQUIRE_REAL_DATA_ALLOWED`).
 - Règle sans exception : **rien** sous `data/real/` n'entre dans git, pas même un `.gitkeep`.
 - Double protection :
   1. `.gitignore` ignore le dossier `data/real/` entier (et l'ancien nom `data/raw/`) ;
@@ -66,7 +71,7 @@ version: 1
 circuits:
   Circuit Alpha:                  # clé orpheline (aucun run) = erreur
     length_m: 4200
-    direction: clockwise          # clockwise | counterclockwise
+    direction: clockwise          # facultatif : clockwise | counterclockwise ; absent = inconnu
     sector1_end_m: 1400
     sector2_end_m: 2900
 runs:
@@ -77,12 +82,17 @@ runs:
     car: Voiture A1               # une voiture = une écurie
     driver: Pilote Alpha
     tyre_type: medium
-    date: 2026-03-14
+    date: 2026-03-14              # date et températures : facultatives (absent = inconnu, NULL)
     track_temp_c: 31.5
     air_temp_c: 22.0
     incident_laps: [4]            # facultatif
     status_overrides: {6: normal} # facultatif : outlap | inlap | incident | normal
 ```
+
+**Métadonnées inconnues.** `date`, `track_temp_c`, `air_temp_c` (run) et `direction` (circuit)
+sont facultatives : absentes, elles valent NULL en base et ne sont **jamais remplacées par une
+valeur plausible** ; l'agent répondra « non renseigné ». Une valeur présente reste contrôlée
+(bornes, sens valide). Le jeu synthétique les renseigne toujours.
 
 `mapping.yaml` — colonnes source → canaux canoniques, avec unités et plage de validité
 facultative.

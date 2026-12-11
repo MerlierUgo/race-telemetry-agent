@@ -145,7 +145,7 @@ def test_migrate_dispatches_to_alembic(
 
 
 def test_migrate_revision_creates_numbered_file(tmp_path: Path) -> None:
-    """Création d'une révision sans base : fichier `0004_<slug>.py` chaîné à 0003."""
+    """Création d'une révision sans base : fichier `0005_<slug>.py` chaîné à 0004."""
     import shutil
 
     scripts = tmp_path / "migrations"
@@ -154,11 +154,11 @@ def test_migrate_revision_creates_numbered_file(tmp_path: Path) -> None:
     config.set_main_option("script_location", str(scripts))
     config.set_main_option("file_template", "%%(rev)s_%%(slug)s")
 
-    assert migrate.run(["revision", "-m", "ajout colonne", "--rev-id", "0004"], config) == 0
+    assert migrate.run(["revision", "-m", "ajout colonne", "--rev-id", "0005"], config) == 0
 
-    content = (scripts / "versions" / "0004_ajout_colonne.py").read_text(encoding="utf-8")
-    assert "revision: str = '0004'" in content
-    assert "down_revision: str | None = '0003'" in content
+    content = (scripts / "versions" / "0005_ajout_colonne.py").read_text(encoding="utf-8")
+    assert "revision: str = '0005'" in content
+    assert "down_revision: str | None = '0004'" in content
 
 
 def test_migrate_main_reports_missing_url(capsys: pytest.CaptureFixture[str]) -> None:

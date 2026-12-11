@@ -25,7 +25,9 @@ services:
 
   # Initialisation ponctuelle de la base, à chaque `up` (idempotente) :
   #   1. amorçage en superutilisateur : rôles, mots de passe, schémas ;
-  #   2. migrations Alembic en tant que telemetry_owner.
+  #   2. migrations Alembic en tant que telemetry_owner ;
+  #   3. ingestion des données SYNTHÉTIQUES si la base est vide (--if-empty : sans effet ensuite).
+  # Cette pile ne reçoit jamais de données réelles : voir docker-compose.real.yml.
   # Seul service à recevoir le compte superutilisateur et les mots de passe des rôles.
   db-init:
     build:
@@ -46,10 +48,15 @@ services:
     command:
       - sh
       - -c
-      - python -m race_telemetry_agent.db.bootstrap && python -m race_telemetry_agent.db.migrate upgrade head
+      - >-
+        python -m race_telemetry_agent.db.bootstrap &&
+        python -m race_telemetry_agent.db.migrate upgrade head &&
+        python -m race_telemetry_agent.ingest synthetic --if-empty
     # Code monté : une migration créée sur l'hôte s'applique sans reconstruire l'image.
+    # Seul `data/synthetic` est monté (lecture seule) : jamais `data/real`.
     volumes:
       - ./backend/src:/app/backend/src
+      - ./data/synthetic:/app/data/synthetic:ro
     # Le HEALTHCHECK de l'image vise l'API : sans objet pour une tâche ponctuelle.
     healthcheck:
       disable: true

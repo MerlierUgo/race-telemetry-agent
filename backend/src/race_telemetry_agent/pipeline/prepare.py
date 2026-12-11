@@ -165,7 +165,8 @@ def prepare_run(raw: RawRun, config: PipelineConfig) -> CanonicalRun:
 def _check_run_metadata(raw: RawRun) -> None:
     where = f"run {raw.run_id}"
     for column, value in (("track_temp_c", raw.track_temp_c), ("air_temp_c", raw.air_temp_c)):
-        _check_bounds(where, "run", column, np.array([value]))
+        if value is not None:  # inconnu : rien à vérifier
+            _check_bounds(where, "run", column, np.array([value]))
     circuit = raw.circuit
     for table, column, text in (
         ("team", "name", raw.car.team.name),
@@ -176,7 +177,7 @@ def _check_run_metadata(raw: RawRun) -> None:
     ):
         if not text.strip():
             raise PipelineError(f"{where} : {table}.{column} vide")
-    if circuit.direction not in DIRECTIONS:
+    if circuit.direction is not None and circuit.direction not in DIRECTIONS:
         raise PipelineError(f"{where} : circuit.direction invalide")
     _check_bounds(where, "circuit", "length_m", np.array([circuit.length_m]))
     if not 0 < circuit.sector1_end_m < circuit.sector2_end_m < circuit.length_m:

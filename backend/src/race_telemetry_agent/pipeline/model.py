@@ -56,7 +56,7 @@ class Circuit:
     circuit_id: int
     name: str
     length_m: float
-    direction: str
+    direction: str | None  # None = inconnu
     sector1_end_m: float
     sector2_end_m: float
 
@@ -77,9 +77,10 @@ class RawRun:
     car: Car
     driver: Driver
     tyre_type: str
-    run_date: dt.date
-    track_temp_c: float
-    air_temp_c: float
+    # None = inconnu : jamais remplacé par une valeur plausible.
+    run_date: dt.date | None
+    track_temp_c: float | None
+    air_temp_c: float | None
     sample_rate_hz: int
     samples: pd.DataFrame
     incident_laps: frozenset[int] = frozenset()
@@ -141,8 +142,8 @@ class CanonicalRun:
     car: Car
     driver: Driver
     tyre_type: str
-    run_date: dt.date
-    track_temp_c: float
-    air_temp_c: float
+    run_date: dt.date | None
+    track_temp_c: float | None
+    air_temp_c: float | None
     sample_rate_hz: int
     laps: tuple[CanonicalLap, ...]

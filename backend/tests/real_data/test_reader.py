@@ -236,3 +236,30 @@ def test_parquet_written_with_pyarrow_nulls_are_read(tmp_path: Path) -> None:
     reader = _reader(tmp_path)
     raw, report = reader.read_run(reader.specs()[0])
     assert raw.samples["slip_ratio_FR"].isna().sum() == 1 and report.missing["slip_ratio"] == 1
+
+
+def test_unknown_metadata_stays_unknown_and_goes_through_the_pipeline(tmp_path: Path) -> None:
+    """Date, températures et sens du circuit facultatifs : absents = None, jamais inventés."""
+    write_dataset(tmp_path, run_ids=(7,))
+    runs_file = tmp_path / "runs.yaml"
+    text = runs_file.read_text(encoding="utf-8")
+    for key in ("    direction: clockwise\n", "    date: 2025-03-01\n"):
+        assert key in text
+        text = text.replace(key, "")
+    text = text.replace("    track_temp_c: 31.0\n", "").replace("    air_temp_c: 22.0\n", "")
+    runs_file.write_text(text, encoding="utf-8")
+
+    raw = next(_reader(tmp_path).iter_runs())
+    assert (raw.run_date, raw.track_temp_c, raw.air_temp_c, raw.circuit.direction) == (
+        None,
+        None,
+        None,
+        None,
+    )
+    run = prepare_run(raw, CONFIG)
+    assert (run.run_date, run.track_temp_c, run.air_temp_c, run.circuit.direction) == (
+        None,
+        None,
+        None,
+        None,
+    )

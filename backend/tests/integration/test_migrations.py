@@ -130,6 +130,58 @@ def test_revision_0003_replaces_the_validity_bounds_and_downgrade_restores_them(
     assert _check_conditions(postgres, names) == after
 
 
+METADATA_COLUMNS_0004 = [
+    ("run", "run_date"),
+    ("run", "track_temp_c"),
+    ("run", "air_temp_c"),
+    ("circuit", "direction"),
+]
+
+
+def _nullable(postgres: Postgres) -> dict[tuple[str, str], str]:
+    with postgres.connect_superuser() as conn:
+        rows = conn.execute(
+            "SELECT table_name, column_name, is_nullable FROM information_schema.columns "
+            "WHERE table_schema = 'telemetry'"
+        ).fetchall()
+    return {(str(t), str(c)): str(n) for t, c, n in rows}
+
+
+def test_revision_0004_makes_metadata_optional_and_downgrade_restores_not_null(
+    postgres: Postgres,
+) -> None:
+    """Inconnu = NULL : date, températures du run et sens du circuit deviennent facultatifs."""
+    config = migrate.make_config(postgres.url(TELEMETRY_OWNER))
+    assert all(_nullable(postgres)[key] == "YES" for key in METADATA_COLUMNS_0004)
+
+    command.downgrade(config, "0003")
+    try:
+        assert all(_nullable(postgres)[key] == "NO" for key in METADATA_COLUMNS_0004)
+    finally:
+        command.upgrade(config, "head")
+
+    assert all(_nullable(postgres)[key] == "YES" for key in METADATA_COLUMNS_0004)
+
+
+def test_downgrade_0004_fails_without_changing_anything_when_a_value_is_unknown(
+    postgres: Postgres,
+) -> None:
+    """Un inconnu n'est jamais remplacé par une valeur inventée : le retour arrière échoue."""
+    config = migrate.make_config(postgres.url(TELEMETRY_OWNER))
+    with postgres.connect(TELEMETRY_OWNER) as conn:
+        conn.execute(
+            "INSERT INTO telemetry.circuit (circuit_id, name, length_m, direction, "
+            "sector1_end_m, sector2_end_m) VALUES (9001, 'inconnu', 1000, NULL, 300, 650)"
+        )
+    try:
+        with pytest.raises(Exception, match="null"):
+            command.downgrade(config, "0003")
+        assert _nullable(postgres)[("circuit", "direction")] == "YES"
+    finally:
+        with postgres.connect(TELEMETRY_OWNER) as conn:
+            conn.execute("DELETE FROM telemetry.circuit WHERE circuit_id = 9001")
+
+
 def test_database_left_on_the_old_base_revision_fails_loudly(postgres: Postgres) -> None:
     """Une base restée en 0001 (ancien modèle) ne doit pas sembler à jour."""
     config = migrate.make_config(postgres.url(TELEMETRY_OWNER))
@@ -141,7 +193,7 @@ def test_database_left_on_the_old_base_revision_fails_loudly(postgres: Postgres)
             command.upgrade(config, "head")
     finally:
         with postgres.connect_superuser() as conn:
-            conn.execute(set_version, ("0003",))
+            conn.execute(set_version, ("0004",))
 
 
 def test_autogenerate_detects_no_drift(postgres: Postgres, tmp_path: Path) -> None:
@@ -157,5 +209,5 @@ def test_autogenerate_detects_no_drift(postgres: Postgres, tmp_path: Path) -> No
     )
 
     generated = (scripts / "versions" / "0099_aucun_écart.py").read_text(encoding="utf-8")
-    assert "down_revision: str | None = '0003'" in generated
+    assert "down_revision: str | None = '0004'" in generated
     assert "op." not in generated, "aucune opération attendue : la base correspond au schéma"

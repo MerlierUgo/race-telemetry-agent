@@ -11,6 +11,7 @@ from race_telemetry_agent.api import health
 from race_telemetry_agent.config import Settings, get_settings
 from race_telemetry_agent.db.engine import create_engine
 from race_telemetry_agent.logging_config import configure_logging
+from race_telemetry_agent.services.dataset_guard import verify_dataset
 from race_telemetry_agent.services.health_checks import CachedCheck
 
 logger = structlog.get_logger(__name__)
@@ -24,6 +25,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.engine = create_engine(settings)
+        try:
+            await verify_dataset(app.state.engine, settings)
+        except BaseException:
+            await app.state.engine.dispose()
+            raise
         app.state.llm_health_cache = CachedCheck(
             ttl_s=settings.llm_health_cache_ttl_s,
             failure_ttl_s=settings.llm_health_cache_failure_ttl_s,

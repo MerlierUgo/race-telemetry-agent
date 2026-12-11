@@ -1,0 +1,178 @@
+# Pile « DONNÉES RÉELLES » : un projet compose distinct de la pile de développement.
+#
+# Séparation (les données réelles n'entrent jamais dans la base de développement) :
+#   - nom de projet propre (`race-telemetry-agent-real`) : conteneurs, réseau et volume `pgdata`
+#     distincts de ceux de la pile de développement ;
+#   - fichier d'environnement séparé : `.env.real` (modèle : `.env.real.example`), passé avec
+#     `--env-file .env.real` ; ports propres, pour que les deux piles tournent côte à côte ;
+#   - PAS d'ingestion synthétique au démarrage : `db-init` ne fait qu'amorcer et migrer ;
+#   - le backend exige LLM_PROVIDER=ollama ou azure_openai (REQUIRE_REAL_DATA_ALLOWED=true),
+#     et refuse en plus de démarrer si la base contient des données réelles avec un autre
+#     fournisseur (garde `dataset_info`).
+#
+# Commandes (toujours avec les deux options) :
+#   docker compose -p race-telemetry-agent-real -f docker-compose.real.yml --env-file .env.real up -d
+#   docker compose -p race-telemetry-agent-real -f docker-compose.real.yml --env-file .env.real \
+#       run --rm ingest          # ingestion réelle : commande lancée par l'utilisateur
+# Voir README.md, section « Pile données réelles ».
+name: race-telemetry-agent-real
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?à définir dans .env.real}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à définir dans .env.real}
+      POSTGRES_DB: ${POSTGRES_DB:-telemetry_real}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  # Amorçage et migrations uniquement : aucune ingestion (ni synthétique, ni réelle).
+  db-init:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: race-telemetry-agent-backend:dev
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      BOOTSTRAP_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-telemetry_real}
+      TELEMETRY_OWNER_PASSWORD: ${TELEMETRY_OWNER_PASSWORD:?à définir dans .env.real}
+      TELEMETRY_READER_PASSWORD: ${TELEMETRY_READER_PASSWORD:?à définir dans .env.real}
+      AGENT_STATE_WRITER_PASSWORD: ${AGENT_STATE_WRITER_PASSWORD:?à définir dans .env.real}
+      TELEMETRY_READER_STATEMENT_TIMEOUT_MS: ${TELEMETRY_READER_STATEMENT_TIMEOUT_MS:-5000}
+      MIGRATIONS_DATABASE_URL: postgresql+psycopg://telemetry_owner:${TELEMETRY_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-telemetry_real}
+    command:
+      - sh
+      - -c
+      - python -m race_telemetry_agent.db.bootstrap && python -m race_telemetry_agent.db.migrate upgrade head
+    volumes:
+      - ./backend/src:/app/backend/src
+    healthcheck:
+      disable: true
+
+  # Ingestion des données réelles : lancée à la main (`run --rm ingest`), jamais par `up`
+  # (profil « ingest »). Montage en lecture seule de data/real uniquement ; rôle propriétaire.
+  # Elle refuse de lire un seul fichier si le fournisseur LLM n'est pas autorisé.
+  ingest:
+    image: race-telemetry-agent-backend:dev
+    profiles: ["ingest"]
+    restart: "no"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      MIGRATIONS_DATABASE_URL: postgresql+psycopg://telemetry_owner:${TELEMETRY_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-telemetry_real}
+      DATABASE_URL: postgresql+psycopg://telemetry_reader:${TELEMETRY_READER_PASSWORD}@postgres:5432/${POSTGRES_DB:-telemetry_real}
+      REQUIRE_REAL_DATA_ALLOWED: "true"
+      LLM_PROVIDER: ${LLM_PROVIDER:?ollama ou azure_openai, à définir dans .env.real}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+      AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-}
+      AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-}
+    command: ["python", "-m", "race_telemetry_agent.ingest", "real", "--dir", "/app/data/real"]
+    volumes:
+      - ./backend/src:/app/backend/src
+      - ./data/real:/app/data/real:ro
+    healthcheck:
+      disable: true
+
+  backend:
+    image: race-telemetry-agent-backend:dev
+    restart: unless-stopped
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgresql+psycopg://telemetry_reader:${TELEMETRY_READER_PASSWORD}@postgres:5432/${POSTGRES_DB:-telemetry_real}
+      # Refuse de démarrer sans fournisseur autorisé avec des données réelles.
+      REQUIRE_REAL_DATA_ALLOWED: "true"
+      LLM_PROVIDER: ${LLM_PROVIDER:?ollama ou azure_openai, à définir dans .env.real}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+      AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-}
+      AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-}
+      LLM_HEALTH_CACHE_TTL_S: ${LLM_HEALTH_CACHE_TTL_S:-60}
+      LLM_HEALTH_CACHE_FAILURE_TTL_S: ${LLM_HEALTH_CACHE_FAILURE_TTL_S:-10}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      WATCHFILES_FORCE_POLLING: ${WATCHFILES_FORCE_POLLING:-true}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command:
+      - uvicorn
+      - --factory
+      - race_telemetry_agent.main:create_app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reload
+      - --reload-dir
+      - /app/backend/src
+    volumes:
+      - ./backend/src:/app/backend/src
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8001}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health/live', timeout=2).status == 200 else 1)"
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_URL: http://backend:8000
+      VITE_USE_POLLING: ${VITE_USE_POLLING:-true}
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5174}:5173"
+
+  # LLM local optionnel (`--profile llm`) : volume de modèles propre à cette pile. Pour réutiliser
+  # l'Ollama de la pile de développement, ne pas activer ce profil et pointer OLLAMA_BASE_URL
+  # sur http://host.docker.internal:11434.
+  ollama:
+    image: ollama/ollama:0.40.18
+    profiles: ["llm"]
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama
+    ports:
+      - "127.0.0.1:${OLLAMA_PORT:-11435}:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  pgdata:
+  ollama_models:

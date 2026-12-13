@@ -8,5 +8,15 @@
     "coverage": 98.73,
     "eval_score": null,
     "eval_latency_ms_avg": null
+  },
+  {
+    "date": "2026-12-11",
+    "version": "V0",
+    "step": 2,
+    "slug": "donnees-et-ingestion",
+    "tests": 436,
+    "coverage": 98.33,
+    "eval_score": null,
+    "eval_latency_ms_avg": null
   }
 ]

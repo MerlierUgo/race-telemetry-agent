@@ -46,13 +46,14 @@
 <main>
   <header>
     <h1>Race Telemetry Agent</h1>
-    <p class="muted">Rapport de suivi · généré le 2026-11-26 11:28 UTC
-      · 1 étape journalisée</p>
+    <p class="muted">Rapport de suivi · généré le 2026-12-13 10:39 UTC
+      · 2 étapes journalisées</p>
   </header>
 
   <nav aria-label="Étapes">
     <ol>
       <li><a href="#etape-1">Étape 1 — Squelette du projet (V0)</a></li>
+      <li><a href="#etape-2">Étape 2 — Données synthétiques, données réelles et ingestion (V0)</a></li>
     </ol>
   </nav>
 
@@ -62,6 +63,7 @@
       <thead><tr><th scope="col">date</th><th scope="col">version</th><th scope="col">step</th><th scope="col">slug</th><th scope="col">tests</th><th scope="col">coverage</th><th scope="col">eval_score</th><th scope="col">eval_latency_ms_avg</th></tr></thead>
       <tbody>
         <tr><td>2026-11-26</td><td>V0</td><td>1</td><td>squelette</td><td>39</td><td>98.73</td><td>None</td><td>None</td></tr>
+        <tr><td>2026-12-11</td><td>V0</td><td>2</td><td>donnees-et-ingestion</td><td>436</td><td>98.33</td><td>None</td><td>None</td></tr>
       </tbody>
     </table>
   </section>
@@ -214,6 +216,266 @@ avant toute fonctionnalité métier.</p>
 <li><strong>Dépendances front</strong> : après un changement de <code>package.json</code>, il faut <code>docker compose up -d --build -V frontend</code> (volume anonyme <code>node_modules</code>).</li>
 </ul>
 <p><strong>Prochaine étape (V0 · étape 2)</strong> : jeu de données synthétique (générateur à graine fixe, même schéma que les données réelles), interface <code>DataSource</code>, schéma Postgres avec migrations Alembic et ingestion.</p>
+</div>
+    </article>
+    <article class="card" id="etape-2">
+      <h3>Étape 2 — Données synthétiques, données réelles et ingestion (V0)</h3>
+      <p class="meta muted">2026-12-11 · <code>2026-12-11-etape-02-donnees-et-ingestion.md</code></p>
+      <div class="body"><h2>Résumé</h2>
+<p>La base de télémétrie est en place de bout en bout : rôles PostgreSQL séparés, modèle par run
+à 10 Hz (onze tables, migrations 0002 à 0004), une chaîne commune qui transforme toute source
+à 100 Hz en lignes canoniques, un générateur synthétique à graine fixe, une lecture hors ligne
+des données réelles, et une ingestion par <code>COPY</code> en une transaction. Deux piles Docker séparées
+garantissent que les données réelles n'entrent jamais dans la base de développement, et le
+backend refuse de démarrer sur des données réelles avec un fournisseur LLM non autorisé.</p>
+<p>L'étape s'est faite en blocs : A (rôles et migrations), B (premier générateur, remplacé par la
+suite), F (recadrage BI), G (modèle par run), H (chaîne commune), I (générateur), C (données
+réelles), D (ingestion et deux piles), plus deux correctifs. Avant le bloc A : le fournisseur
+LLM configurable (ADR 0002) et le verrouillage de <code>data/real</code> pour l'assistant de code.</p>
+<h2>Changements</h2>
+<p><strong>Avant le bloc A : fournisseur LLM et verrouillage</strong></p>
+<ul>
+<li><code>LLM_PROVIDER</code> = <code>mistral</code> | <code>ollama</code> | <code>azure_openai</code> : seules les variables du fournisseur
+actif sont exigées ; clés en <code>SecretStr</code>, <code>hide_input_in_errors</code> ; <code>real_data_allowed</code> vrai
+seulement pour <code>ollama</code> et <code>azure_openai</code> ; <code>/health</code> vérifie le fournisseur configuré
+(cache 60 s si succès, 10 s si échec). ADR 0002.</li>
+<li><code>.claude/settings.json</code> : <code>permissions.deny</code> sur <code>data/real</code>, <code>data/raw</code> et <code>.env</code>.</li>
+</ul>
+<p><strong>Base de données</strong> (<code>db/</code>)</p>
+<ul>
+<li>Amorçage idempotent (<code>db.bootstrap</code>, superutilisateur, service <code>db-init</code>) : rôles
+<code>telemetry_owner</code>, <code>telemetry_reader</code>, <code>agent_state_writer</code>, mots de passe réappliqués à
+chaque <code>up</code>, schémas <code>telemetry</code> et <code>agent_state</code>, <code>CREATE</code> retiré sur <code>public</code> (ADR 0003).</li>
+<li><code>db/schema.py</code>, source unique des onze tables (ADR 0004) : <code>team</code>, <code>driver</code>, <code>car</code>,
+<code>circuit</code>, <code>run</code>, <code>lap</code>, <code>sample</code>, <code>tyre_sample</code>, <code>lap_sector</code>, <code>tyre_lap</code>, <code>dataset_info</code>.</li>
+<li><code>db/bounds.py</code> : bornes de validité définies une fois, d'où viennent les CHECK de la base
+et la validation du pipeline. <code>NaN</code> et l'infini sont refusés.</li>
+<li>Migrations : <code>0002</code> (nouvelle base, remplace la <code>0001</code> de l'ancien modèle session/relais),
+<code>0003</code> (six CHECK ajustés, valeurs figées), <code>0004</code> (métadonnées facultatives). <code>migrate.py</code>
+fonctionne sans <code>alembic.ini</code>.</li>
+</ul>
+<p><strong>Chaîne commune</strong> (<code>pipeline/</code>)</p>
+<ul>
+<li><code>RawRun</code>, interface <code>DataSource</code>, lignes canoniques ; <code>prepare_run</code>, partagée par toutes les
+sources : découpage en tours, rééchantillonnage d'un échantillon sur 10 (plus le point final
+exact), agrégats par tour et par roue, secteurs.</li>
+<li>Temps au tour = dernier <code>t_lap_s</code> du tour, contrôlé contre la durée comptée en échantillons
+(<code>time_tolerance_s</code>) : un échantillon manquant rejette le run.</li>
+<li>Secteurs : bornes interpolées à pleine fréquence, temps cumulés arrondis puis différences,
+donc la somme vaut exactement le temps au tour ; un secteur non atteint est absent, un temps
+de secteur nul rejette le run.</li>
+<li>Valeurs manquantes en <code>None</code>, jamais <code>NaN</code> ; erreurs qui citent le run, le tour, la roue et
+<code>table.colonne</code>, jamais une valeur ni un nom source. Toutes les erreurs d'un run sont listées.</li>
+<li><code>PipelineConfig</code> sans valeur par défaut : lue dans la configuration de chaque source.</li>
+<li><code>lap_id = run_id × 1000 + numéro de tour</code> (moins de 1000 tours par run, vérifié).</li>
+</ul>
+<p><strong>Générateur synthétique</strong> (<code>synthetic/</code>)</p>
+<ul>
+<li>Profil de vitesse le long de la distance (limites en virage, accélération et freinage),
+converti en temps à 100 Hz ; température qui suit la sollicitation avec un retard et
+persiste d'un tour à l'autre ; pression par la loi des gaz ; glissements, trous de capteur,
+incidents, usure. 46 runs, 310 tours, 3 circuits, 6 pilotes, 3 types de pneus, noms inventés.</li>
+<li>Paramètres dans <code>data/synthetic/config.yaml</code> ; empreinte SHA-256 de référence
+(<code>fingerprint.txt</code>), identique sous Windows et sous Linux ; figures de contrôle
+(<code>scripts/synthetic_figures.py</code>).</li>
+</ul>
+<p><strong>Données réelles</strong> (<code>real_data/</code>)</p>
+<ul>
+<li><code>RealRunReader</code> (Parquet + <code>mapping.yaml</code> + <code>runs.yaml</code> → <code>RawRun</code>, hors ligne) et
+<code>RealDataSource</code> (refuse de se construire si <code>real_data_allowed</code> est faux, avant tout accès
+disque).</li>
+<li>Commande <code>python -m race_telemetry_agent.real_data check</code> : comptes, trous et erreurs, sans
+valeur ni nom de colonne source, de fichier ou réel. Unités par canal, plage <code>valid</code>
+facultative, comblement des trous isolés (<code>gaps.max_fill_samples</code>, 0 par défaut : temps,
+distance et vitesse seulement, jamais en bord de tour ; les canaux de pneu restent NULL).</li>
+<li>Les clés choisies par l'utilisateur sont masquées dans les erreurs (<code>&lt;clé&gt;</code>), les erreurs
+pydantic réduites à l'emplacement et au message standard. <code>db/__init__.py</code> n'importe plus
+rien, pour que <code>check</code> ne charge ni moteur ni configuration. <code>pyarrow</code> 26.0.1 épinglé.</li>
+</ul>
+<p><strong>Ingestion et deux piles</strong> (<code>ingest/</code>, <code>services/dataset_guard.py</code>)</p>
+<ul>
+<li><code>python -m race_telemetry_agent.ingest synthetic|real</code> : <code>COPY</code> binaire, une transaction,
+idempotente (TRUNCATE puis chargement, verrou consultatif, <code>ANALYZE</code>), refus de mélanger
+synthétique et réel, <code>--if-empty</code>.</li>
+<li>Garde <code>dataset_info</code> au démarrage du backend (échec fermé) ; <code>REQUIRE_REAL_DATA_ALLOWED</code>
+pour la pile réelle.</li>
+<li><code>docker-compose.yml</code> : <code>db-init</code> amorce, migre puis ingère le jeu synthétique
+(<code>--if-empty</code>), et ne monte que <code>data/synthetic</code>. <code>docker-compose.real.yml</code> +
+<code>.env.real.example</code> : projet <code>race-telemetry-agent-real</code>, volume et ports propres, service
+<code>ingest</code> (profil) lancé à la main.</li>
+</ul>
+<p><strong>Documentation</strong> : CLAUDE.md (objectif BI, modèle de données, deux piles, métadonnées
+inconnues), README (base, ingestion, pile données réelles), <code>data/README.md</code> (format de
+<code>runs.yaml</code> et <code>mapping.yaml</code>, exemple aux noms inventés), ADR 0003, 0004 et 0005.</p>
+<h2>Décisions et alternatives écartées</h2>
+<table>
+<thead>
+<tr>
+<th>Décision</th>
+<th>Alternative écartée</th>
+<th>Raison</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Trois rôles, deux schémas ; amorçage hors Alembic (ADR 0003)</td>
+<td>Un seul compte</td>
+<td>Un bug de l'agent ne doit jamais pouvoir écrire ; Alembic ne crée pas de rôles sans superutilisateur.</td>
+</tr>
+<tr>
+<td>Manifeste <code>AnalysisSpec</code> (bloc F, ADR 0004)</td>
+<td>Text-to-SQL validé par sqlglot</td>
+<td>Le LLM ne génère ni code ni SQL ; un manifeste se compare au manifeste attendu.</td>
+</tr>
+<tr>
+<td>Assistant BI, sans détection d'anomalies (bloc F)</td>
+<td>Anomalies injectées et vérité terrain (bloc B)</td>
+<td>Hors du besoin des personas ; le premier générateur et son modèle session/relais ont été retirés.</td>
+</tr>
+<tr>
+<td>Modèle par run, échantillons à 10 Hz (ADR 0004)</td>
+<td>Agrégats seuls ; stockage à 100 Hz ; tableaux ou Parquet par tour</td>
+<td>Courbes et histogrammes exigent des échantillons ; 10 Hz suffit aux graphiques ; requêtes et contraintes restent simples.</td>
+</tr>
+<tr>
+<td>Nouvelle base <code>0002</code> à la place de la <code>0001</code></td>
+<td>Migration incrémentale</td>
+<td>Rien en production ; l'identifiant change pour qu'un vieux volume échoue au lieu d'être jugé à jour.</td>
+</tr>
+<tr>
+<td>Bornes dans <code>db/bounds.py</code>, contrôlées avant insertion</td>
+<td>CHECK seuls</td>
+<td>Une violation de CHECK renvoie un message PostgreSQL qui contient la ligne entière.</td>
+</tr>
+<tr>
+<td>Révision <code>0003</code> à valeurs figées</td>
+<td>Modifier la <code>0002</code> ; importer <code>bounds.py</code></td>
+<td>Une migration appliquée n'est jamais modifiée ; une migration ne doit pas changer quand le code change.</td>
+</tr>
+<tr>
+<td>Moyennes et maxima calculés sur les valeurs arrondies stockées (<code>fsum</code>)</td>
+<td>Calcul sur la pleine fréquence</td>
+<td>Agrégats recalculables exactement depuis la base.</td>
+</tr>
+<tr>
+<td>Slip ratio à NULL sous un seuil de vitesse</td>
+<td>Valeur conservée</td>
+<td>Pas de sens physique près de l'arrêt ; une valeur aberrante rejetterait le run.</td>
+</tr>
+<tr>
+<td>Lecteur hors ligne distinct de la source gardée</td>
+<td>Une seule classe gardée</td>
+<td><code>check</code> ne transmet rien à un LLM et ne doit pas exiger <code>ollama</code>.</td>
+</tr>
+<tr>
+<td>Métadonnées inconnues = NULL (<code>0004</code>)</td>
+<td>Valeurs par défaut plausibles</td>
+<td>Fausserait les réponses de l'agent (« non renseigné »).</td>
+</tr>
+<tr>
+<td>Deux projets compose, deux volumes (ADR 0005)</td>
+<td>Une base avec un drapeau</td>
+<td>Une erreur de configuration suffirait à mélanger les données.</td>
+</tr>
+<tr>
+<td>Ingestion réelle lancée à la main</td>
+<td>Ingestion réelle dans <code>db-init</code></td>
+<td>Elle partirait à chaque <code>up</code>, sans décision de l'utilisateur.</td>
+</tr>
+<tr>
+<td>Remplacement complet, idempotent</td>
+<td>Upsert incrémental</td>
+<td>Plus simple à vérifier ; quelques dizaines de runs.</td>
+</tr>
+<tr>
+<td>Verrou de pile (<code>REQUIRE_REAL_DATA_ALLOWED</code>) pour <code>ingest real</code></td>
+<td>Marqueur posé dans la base par l'amorçage</td>
+<td>Lancée depuis l'hôte, la commande lisait <code>.env</code> (base de dev) ; la variable couvre ce risque avec moins de code.</td>
+</tr>
+<tr>
+<td>Aucun index ajouté</td>
+<td>Index sur <code>tyre_sample (lap_id, sample_index)</code></td>
+<td>Pas de besoin mesuré (voir les mesures).</td>
+</tr>
+</tbody>
+</table>
+<h2>Mesures</h2>
+<p>Jeu synthétique complet, PostgreSQL 16 dans Docker sous Windows :</p>
+<ul>
+<li>46 runs, 310 tours ; <code>sample</code> 210 131 lignes, <code>tyre_sample</code> 840 524, <code>lap_sector</code> 930,
+<code>tyre_lap</code> 1 240 ; <strong>124 Mo</strong> index compris (<code>tyre_sample</code> 104 Mo, <code>sample</code> 25 Mo).</li>
+<li>Ingestion complète <strong>32 à 58 s</strong> selon la machine et sa charge, dont 27 à 47 s de <code>COPY</code> :
+l'envoi ligne à ligne depuis Python limite le débit. Relance avec <code>--if-empty</code> : &lt; 8 s
+(démarrage du conteneur compris).</li>
+<li><code>EXPLAIN ANALYZE</code>, lu par <code>telemetry_reader</code> :
+<ul>
+<li>vitesse d'un tour selon la distance : 0,2 à 0,4 ms (parcours d'index) ;</li>
+<li>pression moyenne par roue et par tour : 4 à 8 ms ;</li>
+<li>température des 4 pneus sur tout un run : <strong>75 à 160 ms</strong> (11 612 lignes, parcours
+séquentiel de <code>tyre_sample</code>, car la jointure n'utilise que le préfixe <code>lap_id</code> de la clé
+primaire). Acceptable en interactif.</li>
+</ul>
+</li>
+</ul>
+<h2>Tests ajoutés</h2>
+<p>436 tests (+397 depuis l'étape 1), couverture 98,33 % (seuil 80 %). Les tests d'intégration
+démarrent un PostgreSQL jetable (testcontainers). Toutes les fixtures de données réelles ont
+des noms inventés.</p>
+<ul>
+<li><strong>Base</strong> : <code>test_bootstrap.py</code> (8), <code>test_privileges.py</code> (28 : droits de chaque rôle),
+<code>test_constraints.py</code> (83 : une violation par CHECK, <code>NaN</code> par colonne, clés),
+<code>test_migrations.py</code> (7 : <code>compare_metadata</code>, CHECK migrés comparés au schéma,
+aller-retour, refus du downgrade <code>0004</code> si un inconnu est en base), <code>test_db_tools.py</code> (17).</li>
+<li><strong>Pipeline</strong> : <code>test_prepare.py</code> (54 : découpage, rééchantillonnage, agrégats exacts,
+secteurs, bornes, erreurs sans valeur, métadonnées inconnues ; le test
+<code>test_short_lived_slip_peak_between_kept_samples_is_lost</code> documente une limite).</li>
+<li><strong>Synthétique</strong> : <code>test_generator.py</code> (31), <code>test_fingerprint.py</code> (17),
+<code>test_synthetic_insert.py</code> (3).</li>
+<li><strong>Données réelles</strong> : <code>test_reader.py</code> (19), <code>test_config_files.py</code> (22), <code>test_units.py</code>
+(18), <code>test_gaps.py</code> (6), <code>test_source_contract.py</code> (7), <code>test_check.py</code> (10, dont : la
+commande n'importe ni client LLM, ni moteur, ni configuration).</li>
+<li><strong>Ingestion</strong> : <code>test_ingest.py</code> (18 : égalité exacte des lignes relues, idempotence,
+<code>--if-empty</code>, refus de mélange, rollback, métadonnées NULL, CLI, refus réel avec Mistral et
+hors de la pile réelle, avant tout accès aux fichiers, erreurs inattendues décrites par leur
+seul type) ; <code>test_ingest_volumes.py</code> (4 : volumes, durées, plans des 3 requêtes types).</li>
+<li><strong>Backend</strong> : <code>test_dataset_guard.py</code> (7), <code>test_config.py</code> (29), <code>test_health.py</code> (37).</li>
+</ul>
+<p><strong>Évaluation</strong> : sautée. <code>eval/questions.yaml</code> et le script d'évaluation n'existent pas
+encore ; ils arrivent avec l'agent.</p>
+<p>Vérifications manuelles : garde <code>dataset_info</code> dans un vrai conteneur (projet jetable : le
+backend Mistral refuse de démarrer sur une base marquée <code>real</code>) ; empreinte identique dans un
+conteneur Linux ; <code>docker compose config</code> valide pour les deux piles.</p>
+<h2>Limites connues et prochaine étape</h2>
+<ul>
+<li><strong>Pile réelle jamais exécutée par l'assistant</strong> : l'ingestion des données réelles est une
+commande de l'utilisateur. Le premier <code>run --rm ingest</code> sert de test de bout en bout ; un
+refus « hors de la pile » signalerait que le compose ne transmet pas
+<code>REQUIRE_REAL_DATA_ALLOWED</code>.</li>
+<li><strong>Format Parquet réel non vérifié par l'assistant</strong> (aucune lecture de <code>data/real/</code>) :
+l'hypothèse « une colonne par canal et par roue » est celle de l'utilisateur. La commande
+<code>check</code> passe (selon l'utilisateur : 3 runs, 27 tours, 0 erreur, aucun trou).</li>
+<li><strong>10 Hz</strong> : les pics de slip angle et de slip ratio plus courts que 0,1 s sont perdus.</li>
+<li><strong>Générateur</strong> : accélération et freinage constants (pas de traînée), pas de dérive
+d'adhérence au-delà de l'usure linéaire, incidents réduits à un virage plus lent. Le
+chronomètre arrondit à 10 ms : la distance du dernier échantillon peut manquer jusqu'à
+0,5 m de la longueur du circuit.</li>
+<li><strong>Données réelles</strong> : un trou en bord de tour reste fatal ; les alias ne sont pas contrôlés
+contre des noms réels.</li>
+<li><strong>Ingestion</strong> : elle remplace tout (pas d'ajout d'un run isolé) ; <code>COPY</code> mono-processus ;
+passer une pile d'une nature à l'autre exige de recréer son volume.</li>
+<li><strong>Requête sur tout un run</strong> : parcours séquentiel de <code>tyre_sample</code> (75 à 160 ms).</li>
+<li><strong>Rôles</strong> : <code>default_transaction_read_only</code> et <code>statement_timeout</code> sont contournables par
+<code>telemetry_reader</code> (<code>SET</code>) ; seuls les droits sont une barrière. La limite de durée sera
+aussi appliquée côté application (étape 3).</li>
+<li><strong><code>python-dateutil</code></strong> maintenu sous la 4.0 par une contrainte uv : à réexaminer (saut de
+majeure, à proposer).</li>
+<li><strong><code>.env*</code></strong> : aucun hook pre-commit dédié, seul <code>.gitignore</code> les protège.</li>
+</ul>
+<p><strong>Prochaine étape (V0 · étape 3)</strong> : l'agent à manifeste. <code>AnalysisSpec</code> (périmètre V0),
+couche sémantique YAML et entity resolution (rapidfuzz), exécution déterministe (requêtes
+paramétrées par <code>telemetry_reader</code>, limite de lignes, figures Plotly), graphe LangGraph avec
+checkpointer Postgres (<code>agent_state_writer</code>), premières questions d'évaluation. Les
+métadonnées inconnues donneront « non renseigné ».</p>
 </div>
     </article>
   </section>
